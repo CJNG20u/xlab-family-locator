@@ -16,7 +16,7 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
   const snapshot = panel.snapshot!;
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      <div class="relative min-h-[40vh] flex-1 bg-black lg:h-full lg:min-h-0">
+      <div class="relative h-[38dvh] min-h-[230px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
         <xlab-locator-map
           .members=${snapshot.members}
           .places=${snapshot.places}
@@ -37,7 +37,7 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
         </div>
       </div>
 
-      <aside class="flex max-h-[52vh] w-full shrink-0 flex-col overflow-y-auto border-t border-white/[0.08] bg-black lg:h-full lg:max-h-none lg:w-[420px] lg:border-l lg:border-t-0 xl:w-[460px]">
+      <aside class="flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-t border-white/[0.08] bg-black lg:h-full lg:w-[420px] lg:flex-none lg:border-l lg:border-t-0 xl:w-[460px]">
         <div class="sticky top-0 z-10 space-y-3 border-b border-white/[0.06] bg-black/95 p-4 backdrop-blur-md">
           <div>
             <h2 class="text-sm font-semibold text-zinc-100">Trip History</h2>

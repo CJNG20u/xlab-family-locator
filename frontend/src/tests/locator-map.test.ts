@@ -67,6 +67,9 @@ vi.mock('maplibre-gl', () => {
 
   class FakeBounds {
     extend(): void {}
+    getCenter(): [number, number] {
+      return [0, 0];
+    }
   }
 
   return {
@@ -83,7 +86,10 @@ import type { XlabLocatorMap } from '@/components/map/locator-map';
 
 const settings: LocatorSettings = {
   unitSystem: 'metric',
+  unitSystemSource: 'home_assistant',
   mapSource: 'amoled',
+  mapSourceConfigured: 'amoled',
+  externalTilesConsent: false,
   mapTileUrl: '',
   mapAttribution: '',
   showTrafficVectors: false,
@@ -118,6 +124,8 @@ const member: FamilyMember = {
   chargingEntityId: null,
   activityEntityId: null,
   speedEntityId: null,
+  addressEntityId: null,
+  deviceId: 'device_1',
   deviceState: 'not_home',
   entityStatus: 'available',
   location: { lat: 45.5, lng: -122.6, accuracyMeters: 10 },
@@ -126,6 +134,8 @@ const member: FamilyMember = {
   activityLabel: 'still',
   signalQuality: 'live',
   locationLabel: 'Outside known zones',
+  addressLabel: null,
+  currentStreet: null,
   zoneId: null,
   zoneName: null,
   batteryPercent: 50,
@@ -145,6 +155,7 @@ const member: FamilyMember = {
     charging: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
     activity: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
     speed: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+    address: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
   },
   consentAt: '2026-01-01T00:00:00Z',
 };

@@ -63,8 +63,9 @@ export function createLocatorMapStyle(
       type: 'raster',
       source: 'xlab-basemap',
       paint: {
-        'raster-opacity': 0.9,
-        'raster-contrast': 0.12,
+        'raster-opacity': 0.95,
+        'raster-contrast': 0.15,
+        'raster-resampling': 'linear',
         'raster-brightness-max': 0.85,
       },
     });
@@ -81,8 +82,9 @@ export function createLocatorMapStyle(
       type: 'raster',
       source: 'xlab-basemap',
       paint: {
-        'raster-opacity': 0.92,
-        'raster-contrast': 0.08,
+        'raster-opacity': 0.95,
+        'raster-contrast': 0.1,
+        'raster-resampling': 'linear',
         'raster-brightness-max': 0.9,
       },
     });

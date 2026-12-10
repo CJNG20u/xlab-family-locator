@@ -10,18 +10,26 @@ from homeassistant.core import HomeAssistant, callback
 
 from .auth import get_loaded_data, is_active_admin
 from .const import (
+    MAP_SOURCES,
     PLATFORMS,
     ROLES,
+    UNIT_SYSTEMS,
     WS_DISCOVER_ENTITIES,
     WS_GET_SNAPSHOT,
+    WS_MAP_SOURCE_UPDATE,
     WS_MEMBER_ADD,
     WS_MEMBER_REMOVE,
+    WS_MEMBER_REQUEST_LOCATION,
     WS_MEMBER_SET_SHARING,
     WS_MEMBER_UPDATE,
     WS_SETTINGS_UPDATE,
     WS_SUBSCRIBE,
 )
-from .coordinator import FamilyLocatorData
+from .coordinator import (
+    FamilyLocatorData,
+    LocationRequestRateLimited,
+    LocationRequestUnavailable,
+)
 from .discovery import discover_entities_payload
 from .models import MemberValidationError
 
@@ -141,11 +149,13 @@ MEMBER_ADD_SCHEMA = {
     vol.Required("role"): vol.In(ROLES),
     vol.Required("platform"): vol.In(PLATFORMS),
     vol.Optional("device_model", default=""): str,
-    vol.Required("tracker_entity_id"): str,
+    vol.Optional("tracker_entity_id", default=""): str,
     vol.Optional("battery_entity_id"): vol.Any(None, str),
     vol.Optional("charging_entity_id"): vol.Any(None, str),
     vol.Optional("activity_entity_id"): vol.Any(None, str),
     vol.Optional("speed_entity_id"): vol.Any(None, str),
+    vol.Optional("address_entity_id"): vol.Any(None, str),
+    vol.Optional("device_id"): vol.Any(None, str),
     vol.Optional("accent_color"): str,
     vol.Optional("sharing_enabled", default=True): bool,
     vol.Required("consent_given"): bool,
@@ -185,6 +195,8 @@ MEMBER_UPDATE_SCHEMA = {
     vol.Optional("charging_entity_id"): vol.Any(None, str),
     vol.Optional("activity_entity_id"): vol.Any(None, str),
     vol.Optional("speed_entity_id"): vol.Any(None, str),
+    vol.Optional("address_entity_id"): vol.Any(None, str),
+    vol.Optional("device_id"): vol.Any(None, str),
     vol.Optional("accent_color"): str,
     vol.Optional("sharing_enabled"): bool,
 }
@@ -271,8 +283,72 @@ async def websocket_member_set_sharing(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): WS_MAP_SOURCE_UPDATE,
+        vol.Required("map_source"): vol.In(MAP_SOURCES),
+        vol.Optional("map_tile_url", default=""): str,
+        vol.Optional("map_attribution", default=""): str,
+        vol.Required("external_tiles_consent"): bool,
+    }
+)
+@websocket_api.async_response
+async def websocket_map_set_source(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Change the map source with an explicit external-tile opt-in."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        await data.async_set_map_source(
+            source=msg["map_source"],
+            tile_url=msg["map_tile_url"],
+            attribution=msg["map_attribution"],
+            external_tiles_consent=msg["external_tiles_consent"],
+        )
+    except MemberValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    connection.send_result(msg["id"], {"updated": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_MEMBER_REQUEST_LOCATION,
+        vol.Required("member_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_member_request_location(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Request a rate-limited native Companion location update."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        result = await data.async_request_location_update(msg["member_id"])
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Member not found")
+        return
+    except LocationRequestRateLimited as err:
+        connection.send_error(msg["id"], "rate_limited", str(err))
+        return
+    except LocationRequestUnavailable as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): WS_SETTINGS_UPDATE,
-        vol.Optional("unit_system"): vol.In(("metric", "imperial")),
+        vol.Optional("unit_system"): vol.In(UNIT_SYSTEMS),
         vol.Optional("show_place_geofences"): bool,
         vol.Optional("show_accuracy"): bool,
     }
@@ -305,6 +381,8 @@ COMMANDS = (
     websocket_member_remove,
     websocket_member_set_sharing,
     websocket_settings_update,
+    websocket_map_set_source,
+    websocket_member_request_location,
 )
 
 

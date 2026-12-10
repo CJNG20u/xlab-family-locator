@@ -273,3 +273,28 @@ def test_sensor_battery_state_maps_charging_status() -> None:
     payload = build_payload(member, states)
     assert payload["isCharging"] is True
     assert payload["movementState"] == "unknown"
+
+
+def test_geocoded_address_sensor_is_used_as_readable_label() -> None:
+    """Companion geocoded-location state provides a real address label."""
+    member = make_member(
+        address_entity_id="sensor.test_phone_geocoded_location",
+        activity_entity_id=None,
+        speed_entity_id=None,
+    )
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "not_home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
+        ),
+        "sensor.test_phone_geocoded_location": make_state(
+            "sensor.test_phone_geocoded_location", "1 Test Street, Testville"
+        ),
+    }
+    payload = build_payload(member, states)
+
+    assert payload["addressLabel"] == "1 Test Street, Testville"
+    assert payload["locationLabel"] == "1 Test Street, Testville"
+    assert payload["currentStreet"] == "1 Test Street, Testville"
+    assert payload["sensors"]["address"]["status"] == "available"

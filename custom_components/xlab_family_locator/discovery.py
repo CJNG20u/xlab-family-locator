@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .companion import mobile_app_devices
 from .models import MemberConfig
 from .state import format_iso
 
@@ -24,6 +25,7 @@ def _device_metadata(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
             "deviceModel": None,
             "manufacturer": None,
             "platform": entity.platform if entity is not None else None,
+            "deviceId": entity.device_id if entity is not None else None,
         }
     device_registry = dr.async_get(hass)
     device = device_registry.async_get(entity.device_id)
@@ -32,11 +34,13 @@ def _device_metadata(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
             "deviceModel": None,
             "manufacturer": None,
             "platform": entity.platform,
+            "deviceId": entity.device_id,
         }
     return {
         "deviceModel": device.model,
         "manufacturer": device.manufacturer,
         "platform": entity.platform,
+        "deviceId": entity.device_id,
     }
 
 
@@ -62,6 +66,7 @@ def _base_item(hass: HomeAssistant, state: State, members: list[MemberConfig]) -
         "platform": metadata["platform"],
         "mappedMemberId": None if mapped is None else mapped.id,
         "mappedMemberName": None if mapped is None else mapped.name,
+        "deviceId": metadata["deviceId"],
         "hasLocation": state.attributes.get("latitude") is not None
         and state.attributes.get("longitude") is not None,
     }
@@ -91,6 +96,10 @@ def _is_speed(state: State) -> bool:
     return "speed" in state.entity_id or unit in ("km/h", "kph", "mph", "m/s", "mi/h")
 
 
+def _is_address(state: State) -> bool:
+    return "geocoded_location" in state.entity_id or "address" in state.entity_id
+
+
 def discover_entities(hass: HomeAssistant, members: list[MemberConfig]) -> dict[str, Any]:
     """Return categorized, coordinate-free entity candidates for mapping."""
     persons: list[dict[str, Any]] = []
@@ -99,6 +108,7 @@ def discover_entities(hass: HomeAssistant, members: list[MemberConfig]) -> dict[
     charging: list[dict[str, Any]] = []
     activity: list[dict[str, Any]] = []
     speed: list[dict[str, Any]] = []
+    addresses: list[dict[str, Any]] = []
 
     for state in hass.states.async_all():
         if state.domain == "person":
@@ -113,6 +123,8 @@ def discover_entities(hass: HomeAssistant, members: list[MemberConfig]) -> dict[
             activity.append(_base_item(hass, state, members))
         elif state.domain == "sensor" and _is_speed(state):
             speed.append(_base_item(hass, state, members))
+        elif state.domain == "sensor" and _is_address(state):
+            addresses.append(_base_item(hass, state, members))
 
     def _sort(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return sorted(items, key=lambda item: (item["name"] or item["entityId"]).lower())
@@ -124,6 +136,8 @@ def discover_entities(hass: HomeAssistant, members: list[MemberConfig]) -> dict[
         "charging": _sort(charging),
         "activity": _sort(activity),
         "speed": _sort(speed),
+        "addresses": _sort(addresses),
+        "mobileApps": mobile_app_devices(hass, members),
     }
 
 

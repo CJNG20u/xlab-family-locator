@@ -73,8 +73,46 @@ async def test_options_flow_requires_local_tile_url(
             CONF_MAP_SOURCE: "local_tiles",
             "map_tile_url": "   ",
             "map_attribution": "",
+            "external_tiles_consent": True,
         },
     )
 
     assert result["type"] == "form"
     assert result["errors"] == {"map_tile_url": "tile_url_required"}
+
+
+async def test_user_flow_can_opt_into_carto_streets(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "http", {})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_STALE_AFTER_MINUTES: 15,
+            CONF_ALLOW_NON_ADMIN_VIEWERS: False,
+            "external_tiles_consent": True,
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] == "create_entry"
+    assert result["options"][CONF_MAP_SOURCE] == "carto_dark"
+    assert result["options"]["external_tiles_consent"] is True
+
+
+async def test_options_flow_requires_explicit_tile_consent(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_STALE_AFTER_MINUTES: 15,
+            CONF_ALLOW_NON_ADMIN_VIEWERS: False,
+            CONF_MAP_SOURCE: "carto_dark",
+            "map_tile_url": "",
+            "map_attribution": "© OpenStreetMap contributors · CARTO",
+            "external_tiles_consent": False,
+        },
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"external_tiles_consent": "external_tiles_consent_required"}

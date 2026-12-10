@@ -18,6 +18,7 @@ export type ScreenId =
   | 'settings';
 
 export type UnitSystem = 'imperial' | 'metric';
+export type UnitSystemSource = 'home_assistant' | 'imperial' | 'metric';
 
 export type MovementState =
   | 'driving'
@@ -70,6 +71,8 @@ export interface FamilyMember {
   chargingEntityId: string | null;
   activityEntityId: string | null;
   speedEntityId: string | null;
+  addressEntityId: string | null;
+  deviceId: string | null;
 
   deviceState: string | null;
   entityStatus: EntityStatus;
@@ -79,6 +82,8 @@ export interface FamilyMember {
   activityLabel: string | null;
   signalQuality: SignalQuality;
   locationLabel: string | null;
+  addressLabel: string | null;
+  currentStreet: string | null;
   zoneId: string | null;
   zoneName: string | null;
   savedPlaceId?: string | null;
@@ -101,6 +106,7 @@ export interface FamilyMember {
     charging: SensorDescriptor;
     activity: SensorDescriptor;
     speed: SensorDescriptor;
+    address: SensorDescriptor;
   };
   consentAt: string;
 }
@@ -207,7 +213,10 @@ export interface NotificationPreferences {
 
 export interface LocatorSettings {
   unitSystem: UnitSystem;
+  unitSystemSource: UnitSystemSource;
   mapSource: 'amoled' | 'carto_dark' | 'local_tiles';
+  mapSourceConfigured: 'amoled' | 'carto_dark' | 'local_tiles';
+  externalTilesConsent: boolean;
   mapTileUrl: string;
   mapAttribution: string;
   showTrafficVectors: boolean;
@@ -238,6 +247,9 @@ export interface Capabilities {
   geocoding: boolean;
   notifications: boolean;
   history: boolean;
+  nativeDeviceDiscovery: boolean;
+  darkStreetMap: boolean;
+  locationUpdateRequest: boolean;
 }
 
 export interface ViewerInfo {
@@ -280,6 +292,7 @@ export interface DiscoveredEntity {
   deviceModel: string | null;
   manufacturer: string | null;
   platform: string | null;
+  deviceId: string | null;
   mappedMemberId: string | null;
   mappedMemberName: string | null;
   hasLocation: boolean;
@@ -292,7 +305,32 @@ export interface EntityDiscovery {
   charging: DiscoveredEntity[];
   activity: DiscoveredEntity[];
   speed: DiscoveredEntity[];
+  addresses: DiscoveredEntity[];
+  mobileApps: MobileAppDevice[];
   generatedAtIso: string;
+}
+
+export interface MobileAppDevice {
+  deviceId: string;
+  name: string;
+  manufacturer: string | null;
+  model: string | null;
+  platform: 'android' | 'ios' | 'other';
+  trackerEntityId: string | null;
+  batteryEntityId: string | null;
+  chargingEntityId: string | null;
+  activityEntityId: string | null;
+  speedEntityId: string | null;
+  addressEntityId: string | null;
+  notifyEntityId: string | null;
+  notifyService: string | null;
+  sensorCount: number;
+  trackerStatus: EntityStatus;
+  trackerState: string | null;
+  lastUpdatedIso: string | null;
+  mappedMemberId: string | null;
+  mappedMemberName: string | null;
+  enrollable: boolean;
 }
 
 export interface AddFamilyMemberInput {
@@ -305,6 +343,8 @@ export interface AddFamilyMemberInput {
   charging_entity_id?: string | null;
   activity_entity_id?: string | null;
   speed_entity_id?: string | null;
+  address_entity_id?: string | null;
+  device_id?: string | null;
   sharing_enabled?: boolean;
   consent_given: true;
 }
@@ -319,12 +359,27 @@ export interface EntityMappingUpdate {
   charging_entity_id?: string | null;
   activity_entity_id?: string | null;
   speed_entity_id?: string | null;
+  address_entity_id?: string | null;
+  device_id?: string | null;
 }
 
 export interface SettingsUpdate {
-  unit_system?: UnitSystem;
+  unit_system?: UnitSystemSource;
   show_place_geofences?: boolean;
   show_accuracy?: boolean;
+}
+
+export interface MapSourceUpdate {
+  map_source: 'amoled' | 'carto_dark' | 'local_tiles';
+  map_tile_url: string;
+  map_attribution: string;
+  external_tiles_consent: boolean;
+}
+
+export interface LocationRequestResult {
+  requested: boolean;
+  memberId: string;
+  retryAfterSeconds: number;
 }
 
 export interface FamilyLocatorAdapter {
@@ -338,4 +393,6 @@ export interface FamilyLocatorAdapter {
   updateMemberSharing(memberId: string, sharingEnabled: boolean): Promise<void>;
   removeFamilyMember(memberId: string): Promise<void>;
   updateSettings(patch: SettingsUpdate): Promise<void>;
+  updateMapSource(patch: MapSourceUpdate): Promise<void>;
+  requestLocationUpdate(memberId: string): Promise<LocationRequestResult>;
 }

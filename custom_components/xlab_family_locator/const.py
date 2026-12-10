@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.1.0"
+VERSION: Final = "0.1.1"
 
 # Storage
 STORAGE_VERSION: Final = 1
@@ -25,6 +25,7 @@ CONF_ALLOW_NON_ADMIN_VIEWERS: Final = "allow_non_admin_viewers"
 CONF_MAP_SOURCE: Final = "map_source"
 CONF_MAP_TILE_URL: Final = "map_tile_url"
 CONF_MAP_ATTRIBUTION: Final = "map_attribution"
+CONF_EXTERNAL_TILES_CONSENT: Final = "external_tiles_consent"
 
 DEFAULT_STALE_AFTER_MINUTES: Final = 15
 MIN_STALE_AFTER_MINUTES: Final = 1
@@ -41,6 +42,7 @@ MAP_SOURCES: Final = (
 )
 DEFAULT_MAP_TILE_URL: Final = ""
 DEFAULT_MAP_ATTRIBUTION: Final = ""
+DEFAULT_EXTERNAL_TILES_CONSENT: Final = False
 CARTO_ATTRIBUTION: Final = "© OpenStreetMap contributors · CARTO"
 
 DEFAULT_OPTIONS: Final[dict[str, object]] = {
@@ -49,16 +51,17 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_MAP_SOURCE: DEFAULT_MAP_SOURCE,
     CONF_MAP_TILE_URL: DEFAULT_MAP_TILE_URL,
     CONF_MAP_ATTRIBUTION: DEFAULT_MAP_ATTRIBUTION,
+    CONF_EXTERNAL_TILES_CONSENT: DEFAULT_EXTERNAL_TILES_CONSENT,
 }
 
 # Stored settings
 CONF_UNIT_SYSTEM: Final = "unit_system"
 CONF_SHOW_PLACE_GEOFENCES: Final = "show_place_geofences"
 CONF_SHOW_ACCURACY: Final = "show_accuracy"
-DEFAULT_UNIT_SYSTEM: Final = "metric"
+DEFAULT_UNIT_SYSTEM: Final = "home_assistant"
 DEFAULT_SHOW_PLACE_GEOFENCES: Final = True
 DEFAULT_SHOW_ACCURACY: Final = True
-UNIT_SYSTEMS: Final = ("metric", "imperial")
+UNIT_SYSTEMS: Final = ("home_assistant", "metric", "imperial")
 
 # Member roles / platforms
 ROLES: Final = ("admin", "member", "dependent")
@@ -78,6 +81,7 @@ BATTERY_DOMAINS: Final = ("sensor",)
 CHARGING_DOMAINS: Final = ("binary_sensor", "sensor")
 ACTIVITY_DOMAINS: Final = ("sensor",)
 SPEED_DOMAINS: Final = ("sensor",)
+ADDRESS_DOMAINS: Final = ("sensor",)
 
 # WebSocket commands
 WS_PREFIX: Final = DOMAIN
@@ -89,6 +93,8 @@ WS_MEMBER_UPDATE: Final = f"{DOMAIN}/members/update"
 WS_MEMBER_REMOVE: Final = f"{DOMAIN}/members/remove"
 WS_MEMBER_SET_SHARING: Final = f"{DOMAIN}/members/set_sharing"
 WS_SETTINGS_UPDATE: Final = f"{DOMAIN}/settings/update"
+WS_MAP_SOURCE_UPDATE: Final = f"{DOMAIN}/map/set_source"
+WS_MEMBER_REQUEST_LOCATION: Final = f"{DOMAIN}/members/request_location"
 
 # Snapshot capability flags. Features that are not implemented in 0.1.0
 # must remain false so the frontend can disable them explicitly.
@@ -109,6 +115,14 @@ CAPABILITIES: Final[dict[str, bool]] = {
     "geocoding": False,
     "notifications": False,
     "history": False,
+    "nativeDeviceDiscovery": True,
+    "darkStreetMap": True,
+    "locationUpdateRequest": True,
 }
+
+# Companion location request rate limiting
+LOCATION_REQUEST_MIN_INTERVAL_SECONDS: Final = 60
+LOCATION_REQUEST_MAX_PER_HOUR: Final = 5
+LOCATION_REQUEST_WINDOW_SECONDS: Final = 3600
 
 MAP_ATTRIBUTION_URL: Final = "https://www.openstreetmap.org/copyright"

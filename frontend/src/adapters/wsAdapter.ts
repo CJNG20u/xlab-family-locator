@@ -4,6 +4,8 @@ import type {
   EntityMappingUpdate,
   FamilyLocatorAdapter,
   FamilyLocatorSnapshot,
+  LocationRequestResult,
+  MapSourceUpdate,
   SettingsUpdate,
 } from '@/types/familyLocator';
 import type { HassConnection, HomeAssistant, WebSocketEvent } from '@/types/hass';
@@ -17,6 +19,8 @@ const COMMANDS = {
   memberRemove: 'xlab_family_locator/members/remove',
   memberSetSharing: 'xlab_family_locator/members/set_sharing',
   settingsUpdate: 'xlab_family_locator/settings/update',
+  mapSourceUpdate: 'xlab_family_locator/map/set_source',
+  memberRequestLocation: 'xlab_family_locator/members/request_location',
 } as const;
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
@@ -171,5 +175,16 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
 
   async updateSettings(patch: SettingsUpdate): Promise<void> {
     await this.call({ type: COMMANDS.settingsUpdate, ...patch });
+  }
+
+  async updateMapSource(patch: MapSourceUpdate): Promise<void> {
+    await this.call({ type: COMMANDS.mapSourceUpdate, ...patch });
+  }
+
+  async requestLocationUpdate(memberId: string): Promise<LocationRequestResult> {
+    return this.call<LocationRequestResult>({
+      type: COMMANDS.memberRequestLocation,
+      member_id: memberId,
+    });
   }
 }

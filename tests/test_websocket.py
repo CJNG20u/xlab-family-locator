@@ -199,3 +199,80 @@ async def test_disconnect_cleans_up_subscription(
     await client.close()
     await hass.async_block_till_done()
     assert not data._listeners
+
+
+async def test_map_source_requires_consent_over_websocket(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_ws_client
+) -> None:
+    client = await hass_ws_client(hass)
+    await client.send_json(
+        {
+            "id": 40,
+            "type": "xlab_family_locator/map/set_source",
+            "map_source": "carto_dark",
+            "map_tile_url": "",
+            "map_attribution": "© OpenStreetMap contributors · CARTO",
+            "external_tiles_consent": False,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "invalid_format"
+
+    await client.send_json(
+        {
+            "id": 41,
+            "type": "xlab_family_locator/map/set_source",
+            "map_source": "carto_dark",
+            "map_tile_url": "",
+            "map_attribution": "© OpenStreetMap contributors · CARTO",
+            "external_tiles_consent": True,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is True
+
+    await client.send_json({"id": 42, "type": WS_GET_SNAPSHOT})
+    result = await client.receive_json()
+    assert result["result"]["settings"]["mapSource"] == "carto_dark"
+    assert result["result"]["settings"]["externalTilesConsent"] is True
+
+
+async def test_request_location_fails_without_native_target(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_ws_client
+) -> None:
+    add_phone_states(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 50, **MEMBER_ADD})
+    result = await client.receive_json()
+    member_id = result["result"]["memberId"]
+
+    await client.send_json(
+        {
+            "id": 51,
+            "type": "xlab_family_locator/members/request_location",
+            "member_id": member_id,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "not_supported"
+
+
+async def test_non_admin_cannot_request_location(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    client = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await client.send_json(
+        {
+            "id": 60,
+            "type": "xlab_family_locator/members/request_location",
+            "member_id": "member_any",
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "unauthorized"

@@ -66,6 +66,7 @@ export class XlabLocatorMap extends LitElement {
   @property({ attribute: false }) public onSelectPlace?: (placeId: string) => void;
 
   @state() private mapError: string | null = null;
+  @state() private tileWarning = false;
 
   private map: MapLibreMap | null = null;
   private mapContainer: HTMLDivElement | null = null;
@@ -99,6 +100,7 @@ export class XlabLocatorMap extends LitElement {
       if (this.sourceKey && nextKey !== this.sourceKey) {
         this.sourceKey = nextKey;
         this.styleLoaded = false;
+        this.tileWarning = false;
         map.setStyle(this.createStyle());
         map.once('style.load', () => {
           this.styleLoaded = true;
@@ -193,6 +195,7 @@ export class XlabLocatorMap extends LitElement {
 
     this.map.on('load', () => {
       this.styleLoaded = true;
+      this.tileWarning = false;
       this.syncOverlays();
       this.syncMarkers();
       if (!this.didInitialFit && this.members.some((member) => member.location)) {
@@ -203,12 +206,19 @@ export class XlabLocatorMap extends LitElement {
 
     this.map.on('style.load', () => {
       this.styleLoaded = true;
+      this.tileWarning = false;
       this.syncOverlays();
     });
 
     this.map.on('click', (event: MapMouseEvent) => {
       // Coordinate picking is reserved for the planned saved-places editor.
       void event;
+    });
+
+    this.map.on('error', () => {
+      if (this.settings?.mapSource && this.settings.mapSource !== 'amoled') {
+        this.tileWarning = true;
+      }
     });
 
     this.resizeObserver = new ResizeObserver(() => {
@@ -483,7 +493,7 @@ export class XlabLocatorMap extends LitElement {
     if (this.selectedPlaceId) {
       const place = this.places.find((item) => item.id === this.selectedPlaceId);
       if (place) {
-        map.flyTo({ center: [place.lng, place.lat], zoom: 14.4, duration: 650 });
+        map.flyTo({ center: [place.lng, place.lat], zoom: 15, duration: 650 });
         return;
       }
     }
@@ -493,7 +503,7 @@ export class XlabLocatorMap extends LitElement {
       if (member?.location) {
         map.flyTo({
           center: [member.location.lng, member.location.lat],
-          zoom: 14,
+          zoom: 15,
           duration: 650,
         });
         return;
@@ -510,7 +520,7 @@ export class XlabLocatorMap extends LitElement {
     if (!member?.location) return;
     map.easeTo({
       center: [member.location.lng, member.location.lat],
-      zoom: Math.max(map.getZoom(), 13.5),
+      zoom: Math.max(map.getZoom(), 14.2),
       duration: animate ? 750 : 0,
     });
   }
@@ -521,11 +531,13 @@ export class XlabLocatorMap extends LitElement {
 
     const bounds = new LngLatBounds();
     let hasCoordinates = false;
+    let coordinatesCount = 0;
 
     for (const member of this.members) {
       if (!member.sharingEnabled || !member.location) continue;
       bounds.extend([member.location.lng, member.location.lat]);
       hasCoordinates = true;
+      coordinatesCount += 1;
     }
 
     if (!hasCoordinates) {
@@ -538,7 +550,16 @@ export class XlabLocatorMap extends LitElement {
       return;
     }
 
-    map.fitBounds(bounds, { padding: 72, maxZoom: 14.2, duration: 650 });
+    if (coordinatesCount === 1) {
+      map.easeTo({ center: bounds.getCenter(), zoom: 14.5, duration: 650 });
+      return;
+    }
+
+    map.fitBounds(bounds, {
+      padding: { top: 72, bottom: 72, left: 48, right: 48 },
+      maxZoom: 15,
+      duration: 650,
+    });
   }
 
   public focusMember(memberId: string): void {
@@ -555,6 +576,11 @@ export class XlabLocatorMap extends LitElement {
     return html`
       <div class="relative h-full w-full overflow-hidden bg-black">
         <div id="xlab-map-canvas" class="h-full w-full"></div>
+        ${this.tileWarning && !this.mapError
+          ? html`<div class="pointer-events-none absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-amber-500/40 bg-amber-950/90 px-3 py-1.5 text-[11px] text-amber-100 backdrop-blur-md">
+              Street tiles unavailable · markers remain live
+            </div>`
+          : nothing}
         ${this.mapError
           ? html`<div
               class="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-6 text-center"

@@ -70,7 +70,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Location data exposed by unrelated Home Assistant dashboards, templates, MQTT bridges, exports or the Recorder.
 - Physical access to an unlocked device.
 
-## Security controls in 0.1.0
+## Security controls in 0.1.x
 
 - Native Home Assistant authentication for every WebSocket command.
 - Server-side authorization on every command.
@@ -88,17 +88,22 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - No telemetry, analytics or ads.
 - Production bundle contains no mock data and no external JavaScript CDN.
 - MapLibre worker, fonts, CSS and JavaScript are bundled locally.
-- External map tiles are opt-in and documented.
+- External map tiles and self-hosted tile URLs are opt-in and documented. No tile request is made until explicit consent is recorded.
+- Request Location Update is administrator-only, rate-limited server-side (60 s minimum, 5/hour), and uses the native Companion notification channel.
+- Native enrollment is restricted to devices registered by the official Home Assistant `mobile_app` integration.
+- Readable addresses come from the Companion geocoded-location sensor; xLab does not reverse-geocode GPS itself.
 
 ## Known limitations
 
 - **No end-to-end encryption.** Data is protected by Home Assistant authentication and transport security (HTTPS). Home Assistant administrators can read entity state, backups and Recorder data.
 - Home Assistant’s existing entity and Recorder permissions are broader than this integration. Integration-level controls cannot protect data exposed through other APIs.
 - Pausing sharing is integration-level only. It does not disable the Companion app’s location collection or reporting.
-- Non-admin viewer access is all-or-nothing for the entire snapshot in 0.1.0.
+- Non-admin viewer access is all-or-nothing for the entire snapshot in 0.1.x.
 - No per-member viewer permissions or per-member history deletion yet.
+- Request Location Update may be delayed or ignored by the Android/iOS Companion app, especially in the background.
+- Optional external map tiles reveal the viewed map area to the tile provider.
 - No security audit has been completed. v0.9.0 is reserved for an independent security audit.
-- No physical Android/iOS device testing has been performed for 0.1.0.
+- No physical Android/iOS device testing has been performed for 0.1.x.
 
 ## Deployment hardening recommendations
 
@@ -109,7 +114,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 5. Configure Recorder retention and purge sensitive history if required.
 6. Protect Home Assistant backups, which include entity history and integration configuration.
 7. Use the default AMOLED map source if you do not want any external tile requests.
-8. If using external tiles, review the provider’s privacy policy and attribution requirements.
+8. If using external tiles, review the provider’s privacy policy and attribution requirements. Keep the default AMOLED source if no network tile requests are desired. Self-hosted tiles still require explicit consent in options.
 9. Keep Home Assistant, the Companion app, HACS and this integration updated.
 10. Do not expose Home Assistant directly to the public internet without a hardened reverse proxy, TLS and access controls.
 

@@ -38,6 +38,9 @@ vi.mock('maplibre-gl', () => {
     Marker: FakeMarker,
     LngLatBounds: class {
       extend(): void {}
+      getCenter(): [number, number] {
+        return [0, 0];
+      }
     },
     NavigationControl: class {},
     setWorkerUrl: vi.fn(),
@@ -52,11 +55,10 @@ function text(panel: XlabFamilyLocatorPanel): string {
 }
 
 describe('xlab-family-locator-panel', () => {
-  let panel: XlabFamilyLocatorPanel | null = null;
+  let panel!: XlabFamilyLocatorPanel;
 
   afterEach(() => {
     panel?.remove();
-    panel = null;
     document.body.innerHTML = '';
   });
 
@@ -124,5 +126,54 @@ describe('xlab-family-locator-panel', () => {
     expect(content).not.toContain('e2ee');
     expect(content).toContain('sharing on');
     expect(content).toContain('map sensors');
+    expect(content).toContain('ha default');
+    expect(content).toContain('enable carto (network)');
+  });
+
+  it('selects a native Companion device and auto-fills its sensors', async () => {
+    panel = await mount();
+    panel.navigate('settings');
+    await panel.updateComplete;
+    const addButton = [...panel.shadowRoot!.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Add Member')
+    );
+    expect(addButton).toBeTruthy();
+    addButton!.click();
+    await vi.waitFor(() => expect(panel.addMemberDiscovery).not.toBeNull());
+    await panel.updateComplete;
+
+    const tablet = [...panel.shadowRoot!.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Demo Tablet')
+    );
+    expect(tablet).toBeTruthy();
+    tablet!.click();
+    await panel.updateComplete;
+
+    expect(panel.addDeviceId).toBe('demo_device_3');
+    expect(panel.addTracker).toBe('device_tracker.demo_tablet');
+    expect(panel.addBattery).toBe('sensor.demo_tablet_battery_level');
+    expect(panel.addAddress).toBe('sensor.demo_tablet_geocoded_location');
+    expect(panel.addPlatform).toBe('ios');
+  });
+
+  it('enables CARTO only after an explicit button action', async () => {
+    panel = await mount();
+    panel.navigate('settings');
+    await panel.updateComplete;
+    const carto = [...panel.shadowRoot!.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Enable CARTO (network)')
+    );
+    expect(carto).toBeTruthy();
+    carto!.click();
+    await vi.waitFor(() => expect(panel.snapshot?.settings.mapSource).toBe('carto_dark'));
+    await panel.updateComplete;
+    expect(text(panel)).toContain('Network tiles allowed');
+  });
+
+  it('rate-limits the Request Location Update action in the UI', async () => {
+    panel = await mount();
+    await panel.requestLocationUpdate('demo_member_1');
+    expect(panel.requestCooldownRemaining('demo_member_1')).toBeGreaterThan(0);
+    expect(text(panel)).toContain('Location update requested');
   });
 });

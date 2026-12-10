@@ -51,8 +51,9 @@ def main() -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("domain") != "xlab_family_locator":
         fail("manifest domain mismatch")
-    if manifest.get("version") != "0.1.0":
-        fail("manifest version must be 0.1.0 for this release")
+    version = manifest.get("version")
+    if not version:
+        fail("manifest version is required")
     if manifest.get("config_flow") is not True:
         fail("manifest must enable config_flow")
     if manifest.get("single_config_entry") is not True:

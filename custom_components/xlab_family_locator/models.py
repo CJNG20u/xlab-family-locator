@@ -10,12 +10,14 @@ from datetime import UTC, datetime
 from .const import (
     ACCENT_COLORS,
     ACTIVITY_DOMAINS,
+    ADDRESS_DOMAINS,
     BATTERY_DOMAINS,
     CHARGING_DOMAINS,
     PLATFORMS,
     ROLES,
     SPEED_DOMAINS,
     TRACKER_DOMAINS,
+    UNIT_SYSTEMS,
 )
 
 ENTITY_ID_RE = re.compile(r"^(person|device_tracker|sensor|binary_sensor)\.[a-z0-9_]+$")
@@ -86,6 +88,8 @@ class MemberConfig:
     charging_entity_id: str | None = None
     activity_entity_id: str | None = None
     speed_entity_id: str | None = None
+    address_entity_id: str | None = None
+    device_id: str | None = None
     accent_color: str = ACCENT_COLORS[0]
     sharing_enabled: bool = True
     consent_given: bool = True
@@ -108,6 +112,7 @@ class MemberConfig:
                 self.charging_entity_id,
                 self.activity_entity_id,
                 self.speed_entity_id,
+                self.address_entity_id,
             )
             if entity_id
         }
@@ -162,6 +167,19 @@ class MemberConfig:
                 domains=SPEED_DOMAINS,
                 required=False,
             ),
+            address_entity_id=validate_entity_id(
+                data.get("address_entity_id"),
+                field_name="address_entity_id",
+                domains=ADDRESS_DOMAINS,
+                required=False,
+            ),
+            device_id=_clean_text(
+                data.get("device_id"),
+                field_name="device_id",
+                max_length=64,
+                required=False,
+            )
+            or None,
             accent_color=_validate_color(data.get("accent_color")),
             sharing_enabled=bool(data.get("sharing_enabled", True)),
             consent_given=bool(data.get("consent_given", False)),
@@ -205,6 +223,17 @@ class MemberConfig:
         )
         if any(member.tracker_entity_id == tracker for member in existing):
             raise MemberValidationError("That tracker is already enrolled")
+        device_id = (
+            _clean_text(
+                data.get("device_id"),
+                field_name="device_id",
+                max_length=64,
+                required=False,
+            )
+            or None
+        )
+        if device_id and any(member.device_id == device_id for member in existing):
+            raise MemberValidationError("That Companion device is already enrolled")
 
         colors = ACCENT_COLORS
         used = {member.accent_color for member in existing}
@@ -250,6 +279,19 @@ class MemberConfig:
                 domains=SPEED_DOMAINS,
                 required=False,
             ),
+            address_entity_id=validate_entity_id(
+                data.get("address_entity_id"),
+                field_name="address_entity_id",
+                domains=ADDRESS_DOMAINS,
+                required=False,
+            ),
+            device_id=_clean_text(
+                data.get("device_id"),
+                field_name="device_id",
+                max_length=64,
+                required=False,
+            )
+            or None,
             accent_color=_validate_color(data.get("accent_color")) or accent,
             sharing_enabled=bool(data.get("sharing_enabled", True)),
             consent_given=True,
@@ -284,6 +326,16 @@ class MemberConfig:
             updates["accent_color"] = _validate_color(data["accent_color"])
         if "sharing_enabled" in data:
             updates["sharing_enabled"] = bool(data["sharing_enabled"])
+        if "device_id" in data:
+            updates["device_id"] = (
+                _clean_text(
+                    data["device_id"],
+                    field_name="device_id",
+                    max_length=64,
+                    required=False,
+                )
+                or None
+            )
 
         for key, domains in (
             ("tracker_entity_id", TRACKER_DOMAINS),
@@ -291,6 +343,7 @@ class MemberConfig:
             ("charging_entity_id", CHARGING_DOMAINS),
             ("activity_entity_id", ACTIVITY_DOMAINS),
             ("speed_entity_id", SPEED_DOMAINS),
+            ("address_entity_id", ADDRESS_DOMAINS),
         ):
             if key not in data:
                 continue
@@ -338,7 +391,7 @@ def validate_settings_patch(patch: object) -> dict[str, object]:
         raise MemberValidationError(f"Unsupported setting: {min(unknown)}")
     result: dict[str, object] = {}
     if "unit_system" in patch:
-        if patch["unit_system"] not in ("metric", "imperial"):
+        if patch["unit_system"] not in UNIT_SYSTEMS:
             raise MemberValidationError("unit_system is not supported")
         result["unit_system"] = patch["unit_system"]
     for key in ("show_place_geofences", "show_accuracy"):

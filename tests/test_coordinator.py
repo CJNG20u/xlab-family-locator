@@ -155,3 +155,111 @@ async def test_mapping_update_and_duplicate_protection(
 
     with pytest.raises(MemberValidationError, match="already enrolled"):
         await data.async_update_member(second.id, {"tracker_entity_id": first.tracker_entity_id})
+
+
+async def test_ha_unit_preferences_are_the_default(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_admin_user
+) -> None:
+    from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
+
+    add_phone_states(hass)
+    data = hass.data[DOMAIN][config_entry.entry_id]
+    await data.async_add_member(member_payload())
+
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["unitSystem"] == "imperial"
+    assert snapshot["settings"]["unitSystemSource"] == "home_assistant"
+
+    hass.config.units = METRIC_SYSTEM
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["unitSystem"] == "metric"
+
+    await data.async_update_settings({"unit_system": "imperial"})
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["unitSystemSource"] == "imperial"
+
+
+async def test_map_source_requires_explicit_consent(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_admin_user
+) -> None:
+    add_phone_states(hass)
+    data = hass.data[DOMAIN][config_entry.entry_id]
+
+    with pytest.raises(MemberValidationError, match="consent"):
+        await data.async_set_map_source(
+            source="carto_dark",
+            tile_url="",
+            attribution="© OpenStreetMap contributors · CARTO",
+            external_tiles_consent=False,
+        )
+
+    await data.async_set_map_source(
+        source="carto_dark",
+        tile_url="",
+        attribution="© OpenStreetMap contributors · CARTO",
+        external_tiles_consent=True,
+    )
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["mapSource"] == "carto_dark"
+    assert snapshot["settings"]["mapSourceConfigured"] == "carto_dark"
+    assert snapshot["settings"]["externalTilesConsent"] is True
+
+    with pytest.raises(MemberValidationError, match="placeholders"):
+        await data.async_set_map_source(
+            source="local_tiles",
+            tile_url="https://maps.local/tiles",
+            attribution="Local",
+            external_tiles_consent=True,
+        )
+
+    await data.async_set_map_source(
+        source="amoled",
+        tile_url="",
+        attribution="",
+        external_tiles_consent=False,
+    )
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["mapSource"] == "amoled"
+
+
+async def test_legacy_non_amoled_choice_migrates_as_consent(
+    hass: HomeAssistant, entry_options: dict, hass_admin_user
+) -> None:
+    entry_options.pop("external_tiles_consent", None)
+    entry_options["map_source"] = "carto_dark"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="xLab Family Locator",
+        data={},
+        options=entry_options,
+        unique_id=DOMAIN,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    data = hass.data[DOMAIN][entry.entry_id]
+
+    assert data.options["external_tiles_consent"] is True
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["mapSource"] == "carto_dark"
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_map_without_consent_falls_back_to_amoled(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_admin_user
+) -> None:
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            **config_entry.options,
+            "map_source": "carto_dark",
+            "external_tiles_consent": False,
+        },
+    )
+    await hass.async_block_till_done()
+    data = hass.data[DOMAIN][config_entry.entry_id]
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["mapSource"] == "amoled"
+    assert snapshot["settings"]["mapSourceConfigured"] == "carto_dark"
+    assert snapshot["settings"]["externalTilesConsent"] is False

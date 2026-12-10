@@ -131,6 +131,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public addCharging = '';
   @state() public addActivity = '';
   @state() public addSpeed = '';
+  @state() public addAddress = '';
+  @state() public addDeviceId = '';
   @state() public addSharing = true;
   @state() public addConsent = false;
   @state() public editingMemberId: string | null = null;
@@ -143,18 +145,22 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public editCharging = '';
   @state() public editActivity = '';
   @state() public editSpeed = '';
+  @state() public editAddress = '';
+  @state() public editDeviceId = '';
   @state() public editError: string | null = null;
   @state() public editSaving = false;
   @state() public pendingRemoveMemberId: string | null = null;
   @state() public discovery: EntityDiscovery | null = null;
   @state() public discoveryLoading = false;
   @state() public discoveryError: string | null = null;
+  @state() public requestCooldowns: Record<string, number> = {};
 
   private initialized = false;
   private initializing = false;
   private unsubscribeSnapshot: (() => void) | null = null;
   private unsubscribeStatus: (() => void) | null = null;
   private toastTimer: number | null = null;
+  private requestTimers: number[] = [];
   private lastHass: HomeAssistant | null = null;
 
   override disconnectedCallback(): void {
@@ -164,6 +170,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    for (const timer of this.requestTimers) window.clearTimeout(timer);
+    this.requestTimers = [];
   }
 
   protected override willUpdate(changed: Map<string, unknown>): void {
@@ -306,6 +314,60 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.overviewFocusNonce += 1;
   }
 
+  public requestCooldownRemaining(memberId: string): number {
+    const until = this.requestCooldowns[memberId] ?? 0;
+    return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  }
+
+  public async requestLocationUpdate(memberId: string): Promise<void> {
+    if (!this.adapter) return;
+    const remaining = this.requestCooldownRemaining(memberId);
+    if (remaining > 0) {
+      this.showToast(`Location update already requested. Try again in ${remaining}s.`, 'error');
+      return;
+    }
+    try {
+      const result = await this.adapter.requestLocationUpdate(memberId);
+      this.requestCooldowns = {
+        ...this.requestCooldowns,
+        [memberId]: Date.now() + result.retryAfterSeconds * 1000,
+      };
+      this.showToast('Location update requested. Waiting for the device to report.');
+      const timer = window.setTimeout(() => {
+        const next = { ...this.requestCooldowns };
+        delete next[memberId];
+        this.requestCooldowns = next;
+      }, result.retryAfterSeconds * 1000);
+      this.requestTimers.push(timer);
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async updateMapSource(
+    source: 'amoled' | 'carto_dark' | 'local_tiles',
+    externalTilesConsent: boolean,
+    tileUrl?: string,
+    attribution?: string
+  ): Promise<void> {
+    if (!this.adapter || !this.snapshot) return;
+    try {
+      await this.adapter.updateMapSource({
+        map_source: source,
+        map_tile_url: tileUrl ?? this.snapshot.settings.mapTileUrl,
+        map_attribution: attribution ?? this.snapshot.settings.mapAttribution,
+        external_tiles_consent: externalTilesConsent,
+      });
+      this.showToast(
+        source === 'amoled'
+          ? 'Offline AMOLED map enabled'
+          : `${source === 'carto_dark' ? 'CARTO Dark Matter' : 'Self-hosted tiles'} enabled`
+      );
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
   public async updateSettings(patch: SettingsUpdate): Promise<void> {
     if (!this.adapter) return;
     try {
@@ -360,6 +422,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
     }
     this.addMemberOpen = true;
     this.addMemberError = null;
+    this.addDeviceId = '';
     this.addMemberDiscovery = null;
     this.addMemberDiscoveryLoading = true;
     if (!this.adapter) return;
@@ -372,14 +435,45 @@ export class XlabFamilyLocatorPanel extends LitElement {
     }
   }
 
+  public selectNativeDevice(device: {
+    deviceId: string;
+    name: string;
+    platform: 'android' | 'ios' | 'other';
+    model: string | null;
+    trackerEntityId: string | null;
+    batteryEntityId: string | null;
+    chargingEntityId: string | null;
+    activityEntityId: string | null;
+    speedEntityId: string | null;
+    addressEntityId: string | null;
+    mappedMemberId: string | null;
+    enrollable: boolean;
+  }): void {
+    if (device.mappedMemberId || !device.enrollable) return;
+    this.addDeviceId = device.deviceId;
+    this.addTracker = device.trackerEntityId ?? '';
+    this.addBattery = device.batteryEntityId ?? '';
+    this.addCharging = device.chargingEntityId ?? '';
+    this.addActivity = device.activityEntityId ?? '';
+    this.addSpeed = device.speedEntityId ?? '';
+    this.addAddress = device.addressEntityId ?? '';
+    this.addPlatform = device.platform;
+    if (device.model) this.addModel = device.model;
+    if (!this.addName.trim()) this.addName = device.name;
+  }
+
   public async submitAddMember(): Promise<void> {
     if (!this.adapter || this.addMemberSaving) return;
     if (!this.addName.trim()) {
       this.addMemberError = 'Enter a display name.';
       return;
     }
+    if (!this.addDeviceId) {
+      this.addMemberError = 'Select a native Home Assistant Companion device.';
+      return;
+    }
     if (!this.addTracker) {
-      this.addMemberError = 'Choose a person or device tracker entity.';
+      this.addMemberError = 'The selected Companion device has no device tracker entity.';
       return;
     }
     if (!this.addConsent) {
@@ -398,6 +492,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
       charging_entity_id: this.addCharging || null,
       activity_entity_id: this.addActivity || null,
       speed_entity_id: this.addSpeed || null,
+      address_entity_id: this.addAddress || null,
+      device_id: this.addDeviceId || null,
       sharing_enabled: this.addSharing,
       consent_given: true,
     };
@@ -410,6 +506,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.addCharging = '';
       this.addActivity = '';
       this.addSpeed = '';
+      this.addAddress = '';
+      this.addDeviceId = '';
       this.addConsent = false;
       this.addModel = '';
       this.showToast('Family member enrolled');
@@ -433,6 +531,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.editCharging = member.chargingEntityId ?? '';
     this.editActivity = member.activityEntityId ?? '';
     this.editSpeed = member.speedEntityId ?? '';
+    this.editAddress = member.addressEntityId ?? '';
+    this.editDeviceId = member.deviceId ?? '';
     this.editError = null;
     void this.loadDiscovery();
   }
@@ -455,6 +555,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
       charging_entity_id: this.editCharging || null,
       activity_entity_id: this.editActivity || null,
       speed_entity_id: this.editSpeed || null,
+      address_entity_id: this.editAddress || null,
+      device_id: this.editDeviceId || null,
     };
     try {
       await this.adapter.updateMemberEntityMapping(this.editingMemberId, mapping);
@@ -525,11 +627,12 @@ export class XlabFamilyLocatorPanel extends LitElement {
           <button
             type="button"
             @click=${() => this.navigate('safety')}
+            title="Safety and emergency tools. Manual SOS is planned for v0.4.0."
             class="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${this.screen ===
             'safety'
-              ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-              : 'bg-[#0b0e12] border-white/10 text-zinc-200 hover:border-rose-400/40 hover:text-rose-300'}"
-          >${icon('ShieldAlert', { size: 14 })}<span>SOS</span></button>
+              ? 'bg-white/[0.08] border-white/20 text-zinc-100'
+              : 'bg-[#0b0e12] border-white/10 text-zinc-300 hover:border-white/25 hover:text-white'}"
+          >${icon('ShieldAlert', { size: 14 })}<span>Safety</span></button>
         </div>
       </header>
     `;

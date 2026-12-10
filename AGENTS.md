@@ -40,6 +40,7 @@ custom_components/xlab_family_locator/
   state.py                 Real HA state -> snapshot derivation
   coordinator.py           Debounced state listener + connection-scoped fan-out
   auth.py                  Server-side authorization helpers
+  companion.py             Native mobile_app grouping + notify target resolution
   discovery.py             Coordinate-free entity discovery
   websocket_api.py         Authenticated WebSocket commands
   config_flow.py           Graphical setup + options flow
@@ -88,7 +89,8 @@ The original AI Studio React prototype is preserved in Git history under the tag
 - `origin` is always `home_assistant` in production.
 - `members` contains only explicitly enrolled participants.
 - `places` contains real `zone.*` entities, read-only.
-- `trips` and `alerts` are empty arrays in v0.1.0. Never fill them with demonstration data.
+- `members` may include native Companion device IDs and geocoded-address sensor mappings. Old stored members remain valid without these fields.
+- `trips` and `alerts` are empty arrays in v0.1.x. Never fill them with demonstration data.
 - `capabilities` flags truthfully describe implemented features. Unsupported features must be `false`.
 - `viewer` describes the authenticated user’s server-authoritative permissions.
 - `settings` reflects local configuration; it does not claim features that do not exist.
@@ -106,6 +108,8 @@ All commands are namespaced `xlab_family_locator/*`.
 | `members/update` | admin | Update mapping/display fields |
 | `members/remove` | admin | Remove enrollment |
 | `members/set_sharing` | admin | Pause/resume integration sharing |
+| `members/request_location` | admin | Rate-limited native Companion location request |
+| `map/set_source` | admin | Change map source with explicit tile consent |
 | `settings/update` | admin | Unit/geofence/accuracy settings |
 
 - Commands are registered in `async_setup`.
@@ -126,7 +130,8 @@ All commands are namespaced `xlab_family_locator/*`.
 - Panel properties: `hass`, `narrow`, `route`, `panel`. Preserve the Home Assistant native sidebar: render a menu button in narrow mode that dispatches `hass-toggle-menu`.
 - Never call `window.alert`, `window.confirm` or `window.open`. Use in-DOM dialogs and inline confirmations.
 - Never put secrets or GPS coordinates in URLs.
-- The panel must degrade gracefully if WebGL is unavailable.
+- The panel must degrade gracefully if WebGL is unavailable. Show a non-fatal tile warning when a real basemap fails.
+- The mobile map/overview split must leave the family deck scrollable without overflowing the viewport; preserve the bottom navigation and safe areas.
 
 ### 3.5 Production vs development data
 
@@ -151,12 +156,12 @@ These are release blockers, not suggestions.
 8. **Never commit real location data, member names, phone numbers or screenshots of a real family.**
 9. **Validate all incoming entity mappings.** Enforce domains, entity ID syntax, uniqueness and existence at enrollment/update time.
 10. **Validate all incoming snapshot data.** Treat Home Assistant state as untrusted input; clamp, coerce and reject invalid values.
-11. **Do not duplicate Recorder data.** The integration stores configuration only; it does not persist GPS history in v0.1.0.
+11. **Do not duplicate Recorder data.** The integration stores configuration only; it does not persist GPS history in v0.1.x.
 12. **Document the limits of Home Assistant permissions.** Administrators can read entity state, backups and Recorder. Integration permissions cannot protect unrelated APIs.
 13. **Never claim end-to-end encryption.** The UI says “Local HA”, not E2EE.
 14. **Pausing sharing is integration-level only.** The UI and docs must state that it does not disable Companion app collection.
 15. **No fabricated safety data.** No simulated SOS, crash detection, notifications, trips or emergency services.
-16. **No external routing/geocoding without explicit opt-in.** v0.1.0 performs neither.
+16. **No external routing/geocoding without explicit opt-in.** v0.1.x performs neither.
 17. **External map tiles are opt-in and documented.** Default is no basemap requests.
 18. **No telemetry, analytics, ads or phone-home behaviour.**
 19. **Keep dependencies minimal.** Remove unused packages (React, Google GenAI, Express, dotenv, etc.).
@@ -183,6 +188,10 @@ These are release blockers, not suggestions.
 - Never infer a street name without an explicit geocoding provider.
 - Never infer ETA without an explicit routing provider.
 - `device_tracker.speed` is meters per second per Companion docs; convert to mph for the UI. Speed sensors use their declared unit; unknown units are not guessed.
+- Native enrollment must use only `mobile_app` devices from the device registry. Group sensors by `device_id`. Do not auto-enroll all devices or require third-party trackers.
+- Readable address labels come only from the Companion geocoded-location sensor (or a real HA zone). Never reverse-geocode coordinates without explicit opt-in.
+- Default units follow the Home Assistant unit system. Manual metric/imperial selection is allowed and persisted.
+- Request Location Update uses the native Companion `request_location_update` notification command. It is best-effort, rate-limited server-side (minimum 60 s, max 5/hour), and must never be represented as a guaranteed fresh fix.
 
 ---
 
@@ -192,10 +201,13 @@ These are release blockers, not suggestions.
 - Do **not** re-add the prototype’s fictional road/water/park geometry. The production map must not display invented geography.
 - The default AMOLED source is a black canvas with real markers, real HA zones and real accuracy circles.
 - Optional map sources:
-  - CARTO dark raster (external, opt-in).
-  - Self-hosted/local XYZ raster tiles (opt-in).
+  - CARTO Dark Matter raster (external, explicit opt-in only).
+  - Self-hosted/local XYZ raster tiles (explicit opt-in).
+- Never request external/self-hosted map tiles unless `external_tiles_consent` is true. If consent is missing, fall back to the offline AMOLED style server-side and in the client.
+- Do not re-add fictional roads, parks, water or routes. CARTO/self-hosted tiles must be real provider data.
+- Show map attribution from the configured provider and handle tile failures with a non-fatal notice.
 - Respect provider attribution and tile usage policies.
-- Do not send coordinates to routing or geocoding services in v0.1.0.
+- Do not send coordinates to routing or geocoding services in v0.1.x.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
 - Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
 
@@ -266,6 +278,12 @@ Every release candidate must pass:
 - Permission revocation.
 - Failure after unload.
 - Store contains no coordinates.
+- Native mobile_app device grouping and auto-mapping.
+- Map-source consent enforcement.
+- Request Location Update rate limiting and target resolution.
+- HA unit-system default resolution.
+- Geocoded address label handling.
+- Old member config without new device/address fields.
 
 ### Frontend
 - Type checking.
@@ -315,13 +333,13 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ---
 
-## 12. Version 0.1.0 scope discipline
+## 12. Version 0.1.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based enrollment, mapping, live map, battery, activity, speed, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, readable Companion address labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update.
 
 **Explicitly not implemented:** trip detection, history, routes, statistics, routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, retention/purge, per-member viewer permissions, OwnTracks, offline recovery.
 
-Do not expand beyond v0.1.0 in this release line. Do not simulate unfinished features.
+Do not expand beyond v0.1.x in this release line. Do not simulate unfinished features.
 
 ---
 
@@ -378,3 +396,4 @@ A change is done only when:
 6. Docs/AGENTS/CHANGELOG are updated when rules or behavior change.
 7. No dev servers, containers or temporary processes are left running.
 8. The change is committed with a clear message.
+9. Existing enrolled members and settings still load.

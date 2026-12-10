@@ -11,17 +11,19 @@ import math
 from datetime import UTC, datetime
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfLength
 from homeassistant.core import HomeAssistant, State
 
 from .const import (
     CAPABILITIES,
     CONF_ALLOW_NON_ADMIN_VIEWERS,
+    CONF_EXTERNAL_TILES_CONSENT,
     CONF_MAP_ATTRIBUTION,
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     CONF_STALE_AFTER_MINUTES,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
+    DEFAULT_EXTERNAL_TILES_CONSENT,
     DEFAULT_MAP_ATTRIBUTION,
     DEFAULT_MAP_SOURCE,
     DEFAULT_MAP_TILE_URL,
@@ -305,6 +307,7 @@ def member_payload(
         hass.states.get(member.activity_entity_id) if member.activity_entity_id else None
     )
     speed_entity = hass.states.get(member.speed_entity_id) if member.speed_entity_id else None
+    address_entity = hass.states.get(member.address_entity_id) if member.address_entity_id else None
 
     warnings: list[str] = []
     if tracker is None:
@@ -357,6 +360,16 @@ def member_payload(
         zone = find_zone(float(location["lat"]), float(location["lng"]), zones)
         distance_home = home_distance_miles(float(location["lat"]), float(location["lng"]), zones)
 
+    address_label: str | None = None
+    if (
+        member.sharing_enabled
+        and address_entity is not None
+        and address_entity.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+    ):
+        candidate = address_entity.state.strip()
+        if candidate and len(candidate) <= 200:
+            address_label = candidate
+
     activity_raw: str | None = None
     activity_state: str | None = None
     if member.sharing_enabled:
@@ -391,12 +404,15 @@ def member_payload(
         movement_state = "unknown"
         movement_source = "paused"
         activity_raw = None
+        address_label = None
         location_updated_iso = None
         distance_home = None
 
     location_label = None
     if member.sharing_enabled:
-        if zone is not None:
+        if address_label is not None:
+            location_label = address_label
+        elif zone is not None:
             location_label = zone["name"]
         elif location is not None:
             location_label = "Outside known zones"
@@ -417,6 +433,8 @@ def member_payload(
         "chargingEntityId": member.charging_entity_id,
         "activityEntityId": member.activity_entity_id,
         "speedEntityId": member.speed_entity_id,
+        "addressEntityId": member.address_entity_id,
+        "deviceId": member.device_id,
         "entityChangeable": False,
         "deviceState": None if tracker is None else tracker.state,
         "entityStatus": _entity_status(tracker),
@@ -426,6 +444,8 @@ def member_payload(
         "activityLabel": activity_raw,
         "signalQuality": signal_quality,
         "locationLabel": location_label,
+        "addressLabel": address_label,
+        "currentStreet": address_label,
         "zoneId": None if zone is None else zone["id"],
         "zoneName": None if zone is None else zone["name"],
         "savedPlaceId": None if zone is None else zone["id"],
@@ -447,9 +467,17 @@ def member_payload(
             "charging": _sensor_descriptor(charging_entity, member.charging_entity_id),
             "activity": _sensor_descriptor(activity_entity, member.activity_entity_id),
             "speed": _sensor_descriptor(speed_entity, member.speed_entity_id),
+            "address": _sensor_descriptor(address_entity, member.address_entity_id),
         },
         "consentAt": member.consent_at,
     }
+
+
+def _resolve_unit_system(hass: HomeAssistant, source: str) -> str:
+    """Resolve explicit units or follow the Home Assistant unit system."""
+    if source in ("metric", "imperial"):
+        return source
+    return "imperial" if hass.config.units.length_unit == UnitOfLength.MILES else "metric"
 
 
 def build_snapshot(
@@ -466,12 +494,24 @@ def build_snapshot(
     now = datetime.now(UTC)
     zones = zone_payloads(hass)
     stale_after = int(options.get(CONF_STALE_AFTER_MINUTES, DEFAULT_STALE_AFTER_MINUTES))
-    map_source = options.get(CONF_MAP_SOURCE, DEFAULT_MAP_SOURCE)
+    map_source = str(options.get(CONF_MAP_SOURCE, DEFAULT_MAP_SOURCE))
+    external_tiles_consent = bool(
+        options.get(CONF_EXTERNAL_TILES_CONSENT, DEFAULT_EXTERNAL_TILES_CONSENT)
+    )
+    effective_map_source = (
+        map_source if map_source == "amoled" or external_tiles_consent else "amoled"
+    )
     map_tile_url = options.get(CONF_MAP_TILE_URL, DEFAULT_MAP_TILE_URL)
     map_attribution = options.get(CONF_MAP_ATTRIBUTION, DEFAULT_MAP_ATTRIBUTION)
     allow_non_admin = bool(
         options.get(CONF_ALLOW_NON_ADMIN_VIEWERS, DEFAULT_ALLOW_NON_ADMIN_VIEWERS)
     )
+    unit_source = (
+        unit_system
+        if unit_system in ("home_assistant", "metric", "imperial")
+        else DEFAULT_UNIT_SYSTEM
+    )
+    resolved_unit_system = _resolve_unit_system(hass, unit_source)
 
     return {
         "origin": "home_assistant",
@@ -498,10 +538,11 @@ def build_snapshot(
             "incidents": [],
         },
         "settings": {
-            "unitSystem": unit_system
-            if unit_system in ("metric", "imperial")
-            else DEFAULT_UNIT_SYSTEM,
-            "mapSource": map_source,
+            "unitSystem": resolved_unit_system,
+            "unitSystemSource": unit_source,
+            "mapSource": effective_map_source,
+            "mapSourceConfigured": map_source,
+            "externalTilesConsent": external_tiles_consent,
             "mapTileUrl": map_tile_url,
             "mapAttribution": map_attribution,
             "showTrafficVectors": False,

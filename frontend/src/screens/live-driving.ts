@@ -71,7 +71,7 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
 
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      <div class="relative min-h-[45vh] flex-1 bg-black lg:h-full lg:min-h-0">
+      <div class="relative h-[38dvh] min-h-[230px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
         <xlab-locator-map
           .members=${snapshot.members}
           .places=${snapshot.places}
@@ -122,7 +122,7 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
           : nothing}
       </div>
 
-      <aside class="w-full shrink-0 space-y-4 overflow-y-auto border-t border-white/[0.08] bg-black p-4 lg:h-full lg:w-[400px] lg:border-l lg:border-t-0 xl:w-[430px]">
+      <aside class="min-h-0 w-full flex-1 space-y-4 overflow-y-auto border-t border-white/[0.08] bg-black p-4 lg:h-full lg:w-[400px] lg:flex-none lg:border-l lg:border-t-0 xl:w-[430px]">
         <div class="flex items-center gap-2 overflow-x-auto pb-1">
           ${snapshot.members.map((member) => {
             const active = member.id === activeMember.id;
@@ -166,7 +166,7 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
               <span class="text-zinc-400">Location</span>
               <span class="text-right font-medium text-zinc-100">
                 ${activeMember.sharingEnabled
-                  ? activeMember.zoneName ?? activeMember.locationLabel ?? 'Unknown'
+                  ? activeMember.addressLabel ?? activeMember.zoneName ?? activeMember.locationLabel ?? 'Unknown'
                   : 'Sharing paused'}
               </span>
             </div>
@@ -182,6 +182,23 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
                 ${formatRelativeTime(activeMember.lastUpdatedIso)}
               </span>
             </div>
+            <div class="flex items-center justify-between gap-3 text-xs">
+              <span class="text-zinc-400">Device state</span>
+              <span class="font-mono text-zinc-200">${activeMember.deviceState ?? '—'}</span>
+            </div>
+            ${activeMember.sharingEnabled &&
+            activeMember.signalQuality !== 'live' &&
+            snapshot.viewer.canConfigure &&
+            snapshot.capabilities.locationUpdateRequest
+              ? html`<div class="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    ?disabled=${panel.requestCooldownRemaining(activeMember.id) > 0}
+                    @click=${() => void panel.requestLocationUpdate(activeMember.id)}
+                    class="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  >${icon('RefreshCw', { size: 13 })}<span>${panel.requestCooldownRemaining(activeMember.id) > 0 ? `Try again in ${panel.requestCooldownRemaining(activeMember.id)}s` : 'Request location update'}</span></button>
+                </div>`
+              : nothing}
             ${sourceLabel
               ? html`<div class="flex items-center justify-between gap-3 text-xs">
                   <span class="text-zinc-400">Movement source</span>
@@ -236,6 +253,7 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
             ${sensorRow('Charging', activeMember.chargingEntityId, activeMember.sensors.charging.status)}
             ${sensorRow('Activity', activeMember.activityEntityId, activeMember.sensors.activity.status)}
             ${sensorRow('Speed', activeMember.speedEntityId, activeMember.sensors.speed.status)}
+            ${sensorRow('Address', activeMember.addressEntityId, activeMember.sensors.address.status)}
           </div>
           <p class="mt-3 border-t border-white/[0.06] pt-3 text-[11px] leading-relaxed text-zinc-500">
             ${minutesSince !== null

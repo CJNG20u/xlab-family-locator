@@ -12,6 +12,8 @@ import type {
   EntityMappingUpdate,
   FamilyLocatorAdapter,
   FamilyLocatorSnapshot,
+  LocationRequestResult,
+  MapSourceUpdate,
   SettingsUpdate,
 } from '@/types/familyLocator';
 
@@ -37,6 +39,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         chargingEntityId: 'binary_sensor.demo_phone_is_charging',
         activityEntityId: 'sensor.demo_phone_activity',
         speedEntityId: null,
+        addressEntityId: 'sensor.demo_phone_geocoded_location',
+        deviceId: 'demo_device_1',
         deviceState: 'not_home',
         entityStatus: 'available',
         location: {
@@ -50,7 +54,9 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         movementSource: 'activity_sensor',
         activityLabel: 'in_vehicle',
         signalQuality: 'live',
-        locationLabel: 'Demo zone',
+        locationLabel: '1 Demo Street',
+        addressLabel: '1 Demo Street',
+        currentStreet: '1 Demo Street',
         zoneId: null,
         zoneName: null,
         savedPlaceId: null,
@@ -72,6 +78,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
           charging: { entityId: 'binary_sensor.demo_phone_is_charging', status: 'available', state: 'off', unit: null, lastUpdatedIso: now() },
           activity: { entityId: 'sensor.demo_phone_activity', status: 'available', state: 'in_vehicle', unit: null, lastUpdatedIso: now() },
           speed: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+          address: { entityId: 'sensor.demo_phone_geocoded_location', status: 'available', state: '1 Demo Street', unit: null, lastUpdatedIso: now() },
         },
         consentAt: now(),
       },
@@ -90,6 +97,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         chargingEntityId: null,
         activityEntityId: null,
         speedEntityId: null,
+        addressEntityId: null,
+        deviceId: 'demo_device_2',
         deviceState: 'home',
         entityStatus: 'available',
         location: null,
@@ -98,6 +107,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         activityLabel: null,
         signalQuality: 'paused',
         locationLabel: null,
+        addressLabel: null,
+        currentStreet: null,
         zoneId: null,
         zoneName: null,
         savedPlaceId: null,
@@ -119,6 +130,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
           charging: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
           activity: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
           speed: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+          address: { entityId: 'sensor.demo_phone_geocoded_location', status: 'available', state: '1 Demo Street', unit: null, lastUpdatedIso: now() },
         },
         consentAt: now(),
       },
@@ -148,7 +160,10 @@ function baseSnapshot(): FamilyLocatorSnapshot {
     },
     settings: {
       unitSystem: 'metric',
+      unitSystemSource: 'home_assistant',
       mapSource: 'amoled',
+      mapSourceConfigured: 'amoled',
+      externalTilesConsent: false,
       mapTileUrl: '',
       mapAttribution: '',
       showTrafficVectors: false,
@@ -184,6 +199,9 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       geocoding: false,
       notifications: false,
       history: false,
+      nativeDeviceDiscovery: true,
+      darkStreetMap: true,
+      locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
     integration: { domain: 'xlab_family_locator', version: '0.1.0-dev', staleAfterMinutes: 15, recorderHistory: false },
@@ -253,6 +271,7 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       deviceModel: 'Demo Phone',
       manufacturer: 'Demo',
       platform: 'mobile_app',
+      deviceId: 'demo_device_1',
       mappedMemberId: null,
       mappedMemberName: null,
       hasLocation,
@@ -264,6 +283,53 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       charging: [entity('binary_sensor.demo_phone_is_charging', 'Demo Phone Is Charging', 'binary_sensor')],
       activity: [entity('sensor.demo_phone_activity', 'Demo Phone Activity', 'sensor')],
       speed: [],
+      addresses: [entity('sensor.demo_phone_geocoded_location', 'Demo Phone Geocoded Location', 'sensor')],
+      mobileApps: [
+        {
+          deviceId: 'demo_device_1',
+          name: 'Demo Phone',
+          manufacturer: 'Google',
+          model: 'Demo Phone',
+          platform: 'android',
+          trackerEntityId: 'device_tracker.demo_phone',
+          batteryEntityId: 'sensor.demo_phone_battery_level',
+          chargingEntityId: 'binary_sensor.demo_phone_is_charging',
+          activityEntityId: 'sensor.demo_phone_activity',
+          speedEntityId: null,
+          addressEntityId: 'sensor.demo_phone_geocoded_location',
+          notifyEntityId: 'notify.demo_phone_notify',
+          notifyService: 'mobile_app_demo_phone',
+          sensorCount: 6,
+          trackerStatus: 'available',
+          trackerState: 'not_home',
+          lastUpdatedIso: now(),
+          mappedMemberId: 'demo_member_1',
+          mappedMemberName: 'Demo Member',
+          enrollable: true,
+        },
+        {
+          deviceId: 'demo_device_3',
+          name: 'Demo Tablet',
+          manufacturer: 'Apple',
+          model: 'Demo iPad',
+          platform: 'ios',
+          trackerEntityId: 'device_tracker.demo_tablet',
+          batteryEntityId: 'sensor.demo_tablet_battery_level',
+          chargingEntityId: 'sensor.demo_tablet_battery_state',
+          activityEntityId: null,
+          speedEntityId: null,
+          addressEntityId: 'sensor.demo_tablet_geocoded_location',
+          notifyEntityId: 'notify.demo_tablet_notify',
+          notifyService: 'mobile_app_demo_tablet',
+          sensorCount: 4,
+          trackerStatus: 'available',
+          trackerState: 'home',
+          lastUpdatedIso: now(),
+          mappedMemberId: null,
+          mappedMemberName: null,
+          enrollable: true,
+        },
+      ],
       generatedAtIso: now(),
     };
   }
@@ -280,6 +346,8 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       chargingEntityId: input.charging_entity_id ?? null,
       activityEntityId: input.activity_entity_id ?? null,
       speedEntityId: input.speed_entity_id ?? null,
+      addressEntityId: input.address_entity_id ?? null,
+      deviceId: input.device_id ?? null,
       role: input.role,
       platform: input.platform,
       deviceModel: input.device_model,
@@ -299,6 +367,8 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     member.chargingEntityId = mapping.charging_entity_id ?? null;
     member.activityEntityId = mapping.activity_entity_id ?? null;
     member.speedEntityId = mapping.speed_entity_id ?? null;
+    member.addressEntityId = mapping.address_entity_id ?? null;
+    if (mapping.device_id !== undefined) member.deviceId = mapping.device_id;
     if (mapping.name) member.name = mapping.name;
     if (mapping.device_model !== undefined) member.deviceModel = mapping.device_model;
     this.emit();
@@ -319,7 +389,10 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
   }
 
   async updateSettings(patch: SettingsUpdate): Promise<void> {
-    if (patch.unit_system) this.snapshot.settings.unitSystem = patch.unit_system;
+    if (patch.unit_system) {
+      this.snapshot.settings.unitSystemSource = patch.unit_system;
+      this.snapshot.settings.unitSystem = patch.unit_system === 'imperial' ? 'imperial' : 'metric';
+    }
     if (patch.show_place_geofences !== undefined) {
       this.snapshot.settings.showPlaceGeofences = patch.show_place_geofences;
     }
@@ -327,5 +400,18 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       this.snapshot.settings.showAccuracy = patch.show_accuracy;
     }
     this.emit();
+  }
+
+  async updateMapSource(patch: MapSourceUpdate): Promise<void> {
+    this.snapshot.settings.mapSource = patch.map_source === 'amoled' || patch.external_tiles_consent ? patch.map_source : 'amoled';
+    this.snapshot.settings.mapSourceConfigured = patch.map_source;
+    this.snapshot.settings.mapTileUrl = patch.map_tile_url;
+    this.snapshot.settings.mapAttribution = patch.map_attribution;
+    this.snapshot.settings.externalTilesConsent = patch.external_tiles_consent;
+    this.emit();
+  }
+
+  async requestLocationUpdate(memberId: string): Promise<LocationRequestResult> {
+    return { requested: true, memberId, retryAfterSeconds: 60 };
   }
 }

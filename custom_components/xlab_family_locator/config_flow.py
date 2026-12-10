@@ -12,17 +12,21 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_ALLOW_NON_ADMIN_VIEWERS,
+    CONF_EXTERNAL_TILES_CONSENT,
     CONF_MAP_ATTRIBUTION,
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     CONF_STALE_AFTER_MINUTES,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
+    DEFAULT_EXTERNAL_TILES_CONSENT,
     DEFAULT_MAP_ATTRIBUTION,
     DEFAULT_MAP_SOURCE,
     DEFAULT_MAP_TILE_URL,
     DEFAULT_OPTIONS,
     DEFAULT_STALE_AFTER_MINUTES,
     DOMAIN,
+    MAP_SOURCE_AMOLED,
+    MAP_SOURCE_CARTO_DARK,
     MAP_SOURCES,
     MAX_STALE_AFTER_MINUTES,
     MIN_STALE_AFTER_MINUTES,
@@ -83,6 +87,10 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                 CONF_MAP_ATTRIBUTION,
                 default=options.get(CONF_MAP_ATTRIBUTION, DEFAULT_MAP_ATTRIBUTION),
             ): selector.TextSelector(),
+            vol.Optional(
+                CONF_EXTERNAL_TILES_CONSENT,
+                default=options.get(CONF_EXTERNAL_TILES_CONSENT, DEFAULT_EXTERNAL_TILES_CONSENT),
+            ): selector.BooleanSelector(),
         }
     )
 
@@ -100,6 +108,7 @@ class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             await self.async_set_unique_id(DOMAIN)
             self._abort_if_unique_id_configured()
+            external_tiles = bool(user_input.get(CONF_EXTERNAL_TILES_CONSENT, False))
             options = {
                 **DEFAULT_OPTIONS,
                 CONF_STALE_AFTER_MINUTES: user_input.get(
@@ -108,6 +117,8 @@ class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_ALLOW_NON_ADMIN_VIEWERS: user_input.get(
                     CONF_ALLOW_NON_ADMIN_VIEWERS, DEFAULT_ALLOW_NON_ADMIN_VIEWERS
                 ),
+                CONF_MAP_SOURCE: (MAP_SOURCE_CARTO_DARK if external_tiles else MAP_SOURCE_AMOLED),
+                CONF_EXTERNAL_TILES_CONSENT: external_tiles,
             }
             return self.async_create_entry(title=NAME, data={}, options=options)
 
@@ -128,6 +139,10 @@ class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Optional(
                     CONF_ALLOW_NON_ADMIN_VIEWERS,
                     default=DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_EXTERNAL_TILES_CONSENT,
+                    default=DEFAULT_EXTERNAL_TILES_CONSENT,
                 ): selector.BooleanSelector(),
             }
         )
@@ -151,6 +166,14 @@ class XLabFamilyLocatorOptionsFlow(OptionsFlow):
                     step_id="init",
                     data_schema=_options_schema({**self.config_entry.options, **user_input}),
                     errors={CONF_MAP_SOURCE: "invalid_map_source"},
+                )
+            if user_input.get(CONF_MAP_SOURCE) != MAP_SOURCE_AMOLED and not user_input.get(
+                CONF_EXTERNAL_TILES_CONSENT, False
+            ):
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_options_schema({**self.config_entry.options, **user_input}),
+                    errors={CONF_EXTERNAL_TILES_CONSENT: "external_tiles_consent_required"},
                 )
             if (
                 user_input.get(CONF_MAP_SOURCE) == "local_tiles"

@@ -15,6 +15,7 @@ import { formatDistance, formatRelativeTime, formatSpeed } from '@/utils/formatt
 
 function locationText(member: FamilyMember): string {
   if (!member.sharingEnabled) return 'Location sharing paused';
+  if (member.addressLabel) return member.addressLabel;
   if (member.zoneName) return member.zoneName;
   if (member.locationLabel) return member.locationLabel;
   if (member.signalQuality === 'unavailable') return 'Device unavailable';
@@ -73,7 +74,7 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
 
   return html`
     <div class="xlab-overview flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      <div class="relative min-h-[44vh] flex-1 bg-black lg:h-full lg:min-h-0">
+      <div class="relative h-[40dvh] min-h-[240px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
         <xlab-locator-map
           .members=${snapshot.members}
           .places=${snapshot.places}
@@ -104,6 +105,14 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
               ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
               : 'border-white/10 bg-[#0b0e12]/90 text-zinc-400 hover:text-zinc-200'}"
           >${icon(snapshot.settings.showPlaceGeofences ? 'Eye' : 'EyeOff', { size: 14 })}<span>HA Zones</span></button>
+          ${snapshot.settings.mapSource === 'amoled' && snapshot.viewer.canConfigure
+            ? html`<button
+                type="button"
+                @click=${() => panel.navigate('settings')}
+                class="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3 py-2 text-xs font-medium text-zinc-300 backdrop-blur-md transition-colors hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                title="Enable a real dark street basemap in Settings"
+              >${icon('Map', { size: 14 })}<span>Streets</span></button>`
+            : nothing}
         </div>
 
         ${selected && selected.sharingEnabled && selected.movementState === 'driving'
@@ -128,7 +137,7 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
 
       <aside
         aria-label="Family members"
-        class="flex max-h-[48vh] w-full shrink-0 flex-col overflow-y-auto border-t border-white/[0.08] bg-black lg:h-full lg:max-h-none lg:w-[390px] lg:border-l lg:border-t-0 xl:w-[420px]"
+        class="flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-t border-white/[0.08] bg-black lg:h-full lg:w-[390px] lg:flex-none lg:border-l lg:border-t-0 xl:w-[420px]"
       >
         <div class="sticky top-0 z-10 flex items-center justify-between border-b border-white/[0.06] bg-black/95 px-4 py-3 backdrop-blur-md">
           <div>
@@ -206,11 +215,25 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
                 </div>
 
                 <div class="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
-                  <button
-                    type="button"
-                    @click=${() => panel.openMemberTrips(member.id)}
-                    class="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white"
-                  >${icon('History', { size: 14, className: 'text-zinc-400' })}<span>Trip History</span></button>
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      @click=${() => panel.openMemberTrips(member.id)}
+                      class="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+                    >${icon('History', { size: 14, className: 'text-zinc-400' })}<span>Trip History</span></button>
+                    ${member.sharingEnabled &&
+                    member.signalQuality !== 'live' &&
+                    snapshot.viewer.canConfigure &&
+                    snapshot.capabilities.locationUpdateRequest
+                      ? html`<button
+                          type="button"
+                          ?disabled=${panel.requestCooldownRemaining(member.id) > 0}
+                          @click=${() => void panel.requestLocationUpdate(member.id)}
+                          class="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+                          title="Ask the Companion app for a location update"
+                        >${icon('RefreshCw', { size: 14 })}<span>${panel.requestCooldownRemaining(member.id) > 0 ? `Wait ${panel.requestCooldownRemaining(member.id)}s` : 'Request update'}</span></button>`
+                      : nothing}
+                  </div>
                   ${member.movementState === 'driving' && member.sharingEnabled
                     ? html`<button
                         type="button"

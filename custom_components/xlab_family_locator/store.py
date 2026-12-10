@@ -57,7 +57,11 @@ class FamilyLocatorStore:
 
         settings = data.get("settings")
         if isinstance(settings, dict):
-            if settings.get("unit_system") in ("metric", "imperial"):
+            if settings.get("unit_system") in (
+                "home_assistant",
+                "metric",
+                "imperial",
+            ):
                 self.unit_system = settings["unit_system"]
             if isinstance(settings.get("show_place_geofences"), bool):
                 self.show_place_geofences = settings["show_place_geofences"]

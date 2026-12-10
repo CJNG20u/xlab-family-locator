@@ -4,6 +4,40 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-10
+
+### Added
+
+- Optional **CARTO Dark Matter** real street map with roads, street names, buildings, parks, highways and landmarks.
+- Explicit `external_tiles_consent` gate before any external or self-hosted map tile request. Offline AMOLED remains the default.
+- Self-hosted XYZ raster tile support with provider attribution.
+- Map tile failure notice that keeps real markers visible.
+- Native Home Assistant `mobile_app` device discovery grouped by device registry ID.
+- Automatic discovery and auto-mapping of GPS, battery, charging, activity, speed and Companion geocoded-location sensors.
+- Compact native Companion device picker in the enrollment workflow; third-party trackers are not required.
+- Optional **Request Location Update** action using the Companion `request_location_update` notification command.
+- Server-side location-request rate limiting (60-second minimum, maximum 5 per hour).
+- Readable address labels from the Companion geocoded-location sensor.
+- Home Assistant unit-system default with manual metric/imperial override.
+- Improved map fit-family/zoom behavior and mobile map/overview proportions.
+- Request-update controls on stale member cards and the Live Drive screen.
+- Header emergency entry renamed to **Safety** to avoid implying SOS is implemented.
+
+### Changed
+
+- State-change subscription debounce reduced from 750 ms to 250 ms for faster marker updates.
+- Existing v0.1.0 members and settings remain compatible. Old members without `device_id`/`address_entity_id` load unchanged.
+- Prior explicit non-AMOLED map selection is migrated as consent during upgrade.
+- Frontend and backend test suites expanded for native device grouping, consent enforcement, rate limiting, unit defaults and address labels.
+
+### Security
+
+- Map source changes require administrator access.
+- Map tile requests never occur before explicit consent.
+- Location update requests require administrator access and are rate-limited.
+- No GPS coordinates are sent to geocoding/routing providers.
+- No simulated location request result or fresh GPS fix is generated.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

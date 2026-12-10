@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import math
+import time
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
@@ -10,16 +12,35 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
 from .auth import can_view
+from .companion import (
+    mobile_app_devices,
+    resolve_notify_service,
+    resolve_notify_target,
+)
+from .const import (
+    CONF_EXTERNAL_TILES_CONSENT,
+    CONF_MAP_ATTRIBUTION,
+    CONF_MAP_SOURCE,
+    CONF_MAP_TILE_URL,
+    DEFAULT_OPTIONS,
+    LOCATION_REQUEST_MAX_PER_HOUR,
+    LOCATION_REQUEST_MIN_INTERVAL_SECONDS,
+    LOCATION_REQUEST_WINDOW_SECONDS,
+    MAP_SOURCE_AMOLED,
+    MAP_SOURCES,
+)
 from .models import MemberConfig, MemberValidationError, validate_settings_patch
 from .state import build_snapshot
 from .store import FamilyLocatorStore
 
 _LOGGER = logging.getLogger(__name__)
 
-_DEBOUNCE_SECONDS = 0.75
+_DEBOUNCE_SECONDS = 0.25
 
 
 class FamilyLocatorData:
@@ -45,13 +66,20 @@ class FamilyLocatorData:
         self._cancel_debounce: Callable[[], None] | None = None
         self._stopped = False
         self._tracked: set[str] = set()
+        self._location_requests: dict[str, list[float]] = {}
 
     @property
     def options(self) -> dict[str, Any]:
-        """Return the current config entry options merged with defaults."""
-        from .const import DEFAULT_OPTIONS
-
-        return {**DEFAULT_OPTIONS, **dict(self.entry.options)}
+        """Return current options, migrating prior explicit map choices."""
+        options = {**DEFAULT_OPTIONS, **dict(self.entry.options)}
+        if (
+            CONF_EXTERNAL_TILES_CONSENT not in self.entry.options
+            and options.get(CONF_MAP_SOURCE) != MAP_SOURCE_AMOLED
+        ):
+            # Before 0.1.x, choosing a non-AMOLED source was itself the
+            # explicit opt-in. Preserve that decision across the upgrade.
+            options[CONF_EXTERNAL_TILES_CONSENT] = True
+        return options
 
     async def async_start(self) -> None:
         """Start listening for mapped entity and zone state changes."""
@@ -165,6 +193,47 @@ class FamilyLocatorData:
         """Check read access for the given user."""
         return can_view(user, self.options)
 
+    def _apply_device_mapping(self, payload: dict[str, Any]) -> None:
+        """Auto-fill native Companion sensors for a selected device."""
+        device_id = payload.get("device_id")
+        if not device_id or not isinstance(device_id, str):
+            return
+        device = next(
+            (
+                item
+                for item in mobile_app_devices(self.hass, self.store.members)
+                if item["deviceId"] == device_id
+            ),
+            None,
+        )
+        if device is None:
+            raise MemberValidationError("Companion device not found")
+        if not payload.get("tracker_entity_id"):
+            payload["tracker_entity_id"] = device.get("trackerEntityId")
+        for key, device_key in (
+            ("battery_entity_id", "batteryEntityId"),
+            ("charging_entity_id", "chargingEntityId"),
+            ("activity_entity_id", "activityEntityId"),
+            ("speed_entity_id", "speedEntityId"),
+            ("address_entity_id", "addressEntityId"),
+        ):
+            if not payload.get(key) and device.get(device_key):
+                payload[key] = device[device_key]
+        if not payload.get("device_model") and device.get("model"):
+            payload["device_model"] = device["model"]
+        if device.get("platform") in ("android", "ios", "other"):
+            payload["platform"] = device["platform"]
+
+    def _validate_device_mapping(self, member: MemberConfig) -> None:
+        """Ensure a native device ID matches the mapped tracker."""
+        if not member.device_id:
+            return
+        entry = er.async_get(self.hass).async_get(member.tracker_entity_id)
+        if entry is None:
+            raise MemberValidationError("Mapped tracker entity is not registered")
+        if entry.device_id and entry.device_id != member.device_id:
+            raise MemberValidationError("Tracker does not belong to the selected Companion device")
+
     def _validate_entities(self, entity_ids: set[str]) -> None:
         for entity_id in entity_ids:
             if self.hass.states.get(entity_id) is None:
@@ -172,7 +241,10 @@ class FamilyLocatorData:
 
     async def async_add_member(self, payload: dict[str, Any]) -> MemberConfig:
         """Validate and enroll a member with explicit consent."""
+        payload = dict(payload)
+        self._apply_device_mapping(payload)
         member = MemberConfig.create(payload, existing=self.store.members)
+        self._validate_device_mapping(member)
         self._validate_entities(member.entity_ids)
         self.store.add_member(member)
         self._refresh_tracked_entities()
@@ -186,6 +258,7 @@ class FamilyLocatorData:
         if current is None:
             raise KeyError("member_not_found")
         updated = current.apply_update(payload, existing=self.store.members)
+        self._validate_device_mapping(updated)
         self._validate_entities({entity_id for entity_id in updated.entity_ids if entity_id})
         self.store.replace_member(updated)
         self._refresh_tracked_entities()
@@ -225,7 +298,117 @@ class FamilyLocatorData:
         self.store.async_delay_save()
         self.async_notify()
 
+    async def async_set_map_source(
+        self,
+        *,
+        source: str,
+        tile_url: str,
+        attribution: str,
+        external_tiles_consent: bool,
+    ) -> None:
+        """Update the map source with an explicit external-tile opt-in."""
+        if source not in MAP_SOURCES:
+            raise MemberValidationError("Unsupported map source")
+        if source != MAP_SOURCE_AMOLED and not external_tiles_consent:
+            raise MemberValidationError("External map tiles require explicit consent")
+        if source == "local_tiles" and not all(
+            token in tile_url for token in ("{z}", "{x}", "{y}")
+        ):
+            raise MemberValidationError(
+                "A self-hosted tile URL must contain {z}, {x} and {y} placeholders"
+            )
+        options = {
+            **dict(self.entry.options),
+            CONF_MAP_SOURCE: source,
+            CONF_MAP_TILE_URL: tile_url,
+            CONF_MAP_ATTRIBUTION: attribution,
+            CONF_EXTERNAL_TILES_CONSENT: external_tiles_consent,
+        }
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self.async_notify()
+
+    async def async_request_location_update(self, member_id: str) -> dict[str, Any]:
+        """Ask a native Companion device for a location update, rate-limited."""
+        member = self.store.get_member(member_id)
+        if member is None:
+            raise KeyError("member_not_found")
+        if not member.sharing_enabled:
+            raise LocationRequestUnavailable("Location sharing is paused for this member")
+
+        now = time.monotonic()
+        requests = [
+            timestamp
+            for timestamp in self._location_requests.get(member_id, [])
+            if now - timestamp < LOCATION_REQUEST_WINDOW_SECONDS
+        ]
+        if requests:
+            elapsed = now - requests[-1]
+            if elapsed < LOCATION_REQUEST_MIN_INTERVAL_SECONDS:
+                raise LocationRequestRateLimited(
+                    math.ceil(LOCATION_REQUEST_MIN_INTERVAL_SECONDS - elapsed)
+                )
+        if len(requests) >= LOCATION_REQUEST_MAX_PER_HOUR:
+            retry_after = math.ceil(LOCATION_REQUEST_WINDOW_SECONDS - (now - requests[0]))
+            raise LocationRequestRateLimited(max(retry_after, 1))
+
+        target = resolve_notify_target(self.hass, member)
+        if target is None:
+            raise LocationRequestUnavailable(
+                "No native Companion notify target was found for this device"
+            )
+
+        sent = False
+        if target["kind"] == "entity":
+            try:
+                await self.hass.services.async_call(
+                    "notify",
+                    "send_message",
+                    {"message": "request_location_update"},
+                    target={"entity_id": target["entity_id"]},
+                    blocking=True,
+                )
+                sent = True
+            except HomeAssistantError:
+                sent = False
+        if not sent:
+            service = resolve_notify_service(self.hass, member)
+            if service is None:
+                raise LocationRequestUnavailable(
+                    "The Companion notify target is not currently connected"
+                )
+            try:
+                await self.hass.services.async_call(
+                    "notify",
+                    service,
+                    {"message": "request_location_update"},
+                    blocking=True,
+                )
+            except HomeAssistantError as err:
+                raise LocationRequestUnavailable(
+                    "The Companion notify target is not currently connected"
+                ) from err
+
+        requests.append(now)
+        self._location_requests[member_id] = requests
+        return {
+            "requested": True,
+            "memberId": member_id,
+            "retryAfterSeconds": LOCATION_REQUEST_MIN_INTERVAL_SECONDS,
+        }
+
     @callback
     def async_options_updated(self) -> None:
         """Refresh subscribers after the options flow changed entry options."""
         self.async_notify()
+
+
+class LocationRequestRateLimited(Exception):
+    """Raised when a location request is rate-limited."""
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(f"Try again in {retry_after} seconds")
+        self.retry_after = retry_after
+
+
+class LocationRequestUnavailable(Exception):
+    """Raised when a location request cannot be delivered."""

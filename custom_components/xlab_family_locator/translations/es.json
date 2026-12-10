@@ -6,7 +6,8 @@
         "description": "Crea el panel local de ubicación familiar. No requiere cuenta en la nube, suscripción ni servicios externos. Después de configurarlo, abre el panel lateral para inscribir a los miembros con su consentimiento.",
         "data": {
           "stale_after_minutes": "Marcar una ubicación como obsoleta después de",
-          "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares"
+          "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares",
+          "external_tiles_consent": "Activar el mapa de calles CARTO Dark Matter (teselas de red externas)"
         }
       }
     },
@@ -24,13 +25,15 @@
           "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares",
           "map_source": "Fuente del mapa",
           "map_tile_url": "Plantilla de URL de teselas ráster locales",
-          "map_attribution": "Texto de atribución del mapa"
+          "map_attribution": "Texto de atribución del mapa",
+          "external_tiles_consent": "Permitir solicitudes de teselas de mapa por red (CARTO o URL autoalojada)"
         }
       }
     },
     "error": {
       "invalid_map_source": "Elige una fuente de mapa compatible.",
-      "tile_url_required": "Se requiere una URL de teselas para mapas locales o autoalojados."
+      "tile_url_required": "Se requiere una URL de teselas para mapas locales o autoalojados.",
+      "external_tiles_consent_required": "Se requiere consentimiento explícito antes de solicitar teselas externas o autoalojadas."
     }
   }
 }

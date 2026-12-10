@@ -21,7 +21,10 @@ function snapshot(): FamilyLocatorSnapshot {
     },
     settings: {
       unitSystem: 'metric',
+      unitSystemSource: 'home_assistant',
       mapSource: 'amoled',
+      mapSourceConfigured: 'amoled',
+      externalTilesConsent: false,
       mapTileUrl: '',
       mapAttribution: '',
       showTrafficVectors: false,
@@ -57,6 +60,9 @@ function snapshot(): FamilyLocatorSnapshot {
       geocoding: false,
       notifications: false,
       history: false,
+      nativeDeviceDiscovery: true,
+      darkStreetMap: true,
+      locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
     integration: {
@@ -71,6 +77,9 @@ function snapshot(): FamilyLocatorSnapshot {
 function createHass() {
   const callWS = vi.fn(async (message: Record<string, unknown>) => {
     if (message.type === 'xlab_family_locator/get_snapshot') return snapshot();
+    if (message.type === 'xlab_family_locator/members/request_location') {
+      return { requested: true, memberId: 'member_1', retryAfterSeconds: 60 };
+    }
     if (message.type === 'xlab_family_locator/discover_entities') {
       return {
         persons: [],
@@ -137,6 +146,27 @@ describe('HomeAssistantWsAdapter', () => {
       type: 'xlab_family_locator/settings/update',
       unit_system: 'imperial',
       show_accuracy: false,
+    });
+
+    await adapter.updateMapSource({
+      map_source: 'carto_dark',
+      map_tile_url: '',
+      map_attribution: '© OpenStreetMap contributors · CARTO',
+      external_tiles_consent: true,
+    });
+    expect(hass.callWS).toHaveBeenLastCalledWith({
+      type: 'xlab_family_locator/map/set_source',
+      map_source: 'carto_dark',
+      map_tile_url: '',
+      map_attribution: '© OpenStreetMap contributors · CARTO',
+      external_tiles_consent: true,
+    });
+
+    const request = await adapter.requestLocationUpdate('member_1');
+    expect(request.requested).toBe(true);
+    expect(hass.callWS).toHaveBeenLastCalledWith({
+      type: 'xlab_family_locator/members/request_location',
+      member_id: 'member_1',
     });
   });
 

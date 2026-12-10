@@ -9,7 +9,12 @@ import {
   toggleSwitch,
 } from '@/components/ui/primitives';
 import type { XlabFamilyLocatorPanel } from '@/panel';
-import type { DiscoveredEntity, EntityDiscovery, FamilyMember } from '@/types/familyLocator';
+import type {
+  DiscoveredEntity,
+  EntityDiscovery,
+  FamilyMember,
+  MobileAppDevice,
+} from '@/types/familyLocator';
 import { formatRelativeTime } from '@/utils/formatters';
 
 function trackerItems(discovery: EntityDiscovery | null): DiscoveredEntity[] {
@@ -19,7 +24,7 @@ function trackerItems(discovery: EntityDiscovery | null): DiscoveredEntity[] {
 
 function itemsFor(
   discovery: EntityDiscovery | null,
-  kind: 'tracker' | 'battery' | 'charging' | 'activity' | 'speed'
+  kind: 'tracker' | 'battery' | 'charging' | 'activity' | 'speed' | 'address'
 ): DiscoveredEntity[] {
   if (!discovery) return [];
   switch (kind) {
@@ -33,6 +38,8 @@ function itemsFor(
       return discovery.activity;
     case 'speed':
       return discovery.speed;
+    case 'address':
+      return discovery.addresses;
   }
 }
 
@@ -213,6 +220,61 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                 : nothing}
               ${errorBanner(panel.addMemberError)}
 
+              <div class="mt-3 rounded-xl border border-white/[0.08] bg-[#0b0e12] p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-semibold text-zinc-200">Native Companion device</div>
+                    <div class="text-[11px] text-zinc-500">Only devices registered by the official Home Assistant mobile_app integration appear here.</div>
+                  </div>
+                  ${panel.addDeviceId
+                    ? html`<span class="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">Selected</span>`
+                    : nothing}
+                </div>
+                ${(panel.addMemberDiscovery?.mobileApps ?? []).length === 0
+                  ? html`<div class="rounded-lg border border-dashed border-white/10 bg-black/40 px-3 py-4 text-xs text-zinc-400">
+                      No native Companion devices found. Install or open the official Home Assistant
+                      Companion app, enable its sensors, then refresh discovery.
+                      <a class="mt-1 block text-cyan-400 hover:text-cyan-300" href="https://companion.home-assistant.io/docs/core/location/" target="_blank" rel="noreferrer">Companion location documentation</a>
+                    </div>`
+                  : html`<div class="space-y-1.5">
+                      ${(panel.addMemberDiscovery?.mobileApps ?? []).map(
+                        (device: MobileAppDevice) => {
+                          const selected = panel.addDeviceId === device.deviceId;
+                          const blocked = Boolean(device.mappedMemberId) || !device.enrollable;
+                          const sensors = [
+                            device.trackerEntityId ? 'GPS' : null,
+                            device.batteryEntityId ? 'Battery' : null,
+                            device.chargingEntityId ? 'Charging' : null,
+                            device.activityEntityId ? 'Activity' : null,
+                            device.speedEntityId ? 'Speed' : null,
+                            device.addressEntityId ? 'Address' : null,
+                          ].filter(Boolean);
+                          return html`<button
+                            type="button"
+                            ?disabled=${blocked || panel.addMemberSaving}
+                            @click=${() => panel.selectNativeDevice(device)}
+                            class="flex w-full items-start justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected
+                              ? 'border-cyan-400/50 bg-cyan-500/10'
+                              : 'border-white/[0.08] bg-black/40 hover:border-white/20'}"
+                          >
+                            <div class="flex min-w-0 items-start gap-2.5">
+                              <span class="mt-0.5 text-cyan-400">${icon('Smartphone', { size: 16 })}</span>
+                              <span class="min-w-0">
+                                <span class="block truncate text-xs font-semibold text-zinc-100">${device.name}</span>
+                                <span class="block truncate text-[11px] text-zinc-400">${device.model ?? device.manufacturer ?? 'Companion device'} · ${device.platform}</span>
+                                <span class="mt-1 flex flex-wrap gap-1">
+                                  ${sensors.map((label) => html`<span class="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-zinc-400">${label}</span>`)}
+                                  ${device.mappedMemberName ? html`<span class="rounded border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[10px] text-amber-300">${device.mappedMemberName}</span>` : nothing}
+                                </span>
+                              </span>
+                            </div>
+                            <span class="shrink-0 text-[10px] ${device.trackerStatus === 'available' ? 'text-emerald-400' : 'text-amber-400'}">${device.trackerStatus ?? 'unknown'}</span>
+                          </button>`;
+                        }
+                      )}
+                    </div>`}
+              </div>
+
               <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label class="block text-xs text-zinc-400">
                   Display name
@@ -305,7 +367,16 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                   disabled: panel.addMemberSaving,
                   onChange: (value) => (panel.addSpeed = value),
                 })}
+                ${entitySelect({
+                  label: 'Geocoded address sensor (optional)',
+                  value: panel.addAddress,
+                  items: itemsFor(panel.addMemberDiscovery, 'address'),
+                  emptyLabel: 'Not mapped',
+                  disabled: panel.addMemberSaving,
+                  onChange: (value) => (panel.addAddress = value),
+                })}
               </div>
+              <p class="mt-2 text-[11px] text-zinc-500">Sensors are auto-filled from the selected Companion device. You may override them above. Address names come from the Companion geocoded-location sensor; xLab performs no reverse geocoding.</p>
 
               <div class="mt-3 border-t border-white/[0.06] pt-3">
                 ${toggleSwitch({
@@ -414,7 +485,7 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                     </div>
 
                     <div class="text-[11px] text-zinc-500">
-                      Consent recorded ${formatRelativeTime(member.consentAt)} · ${member.batteryEntityId ? 'battery mapped' : 'no battery sensor'} · ${member.activityEntityId ? 'activity mapped' : 'no activity sensor'} · ${member.speedEntityId ? 'speed mapped' : 'no speed sensor'}
+                      Consent recorded ${formatRelativeTime(member.consentAt)} · ${member.batteryEntityId ? 'battery mapped' : 'no battery sensor'} · ${member.activityEntityId ? 'activity mapped' : 'no activity sensor'} · ${member.speedEntityId ? 'speed mapped' : 'no speed sensor'}${member.addressEntityId ? ' · address mapped' : ''}
                     </div>
 
                     ${panel.pendingRemoveMemberId === member.id
@@ -503,6 +574,14 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                               disabled: panel.editSaving,
                               onChange: (value) => (panel.editSpeed = value),
                             })}
+                            ${entitySelect({
+                              label: 'Geocoded address entity',
+                              value: panel.editAddress,
+                              items: itemsFor(discovery, 'address'),
+                              emptyLabel: 'Not mapped',
+                              disabled: panel.editSaving,
+                              onChange: (value) => (panel.editAddress = value),
+                            })}
                           </div>
                           <div class="mt-3 flex justify-end">
                             <button
@@ -531,38 +610,73 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
               <div class="text-sm font-medium text-zinc-100">Distance & speed units</div>
               <div class="text-xs text-zinc-400">Applies across the live map and telemetry</div>
             </div>
-            <div class="flex items-center gap-1 rounded-xl border border-white/10 bg-black p-1">
-              ${(['imperial', 'metric'] as const).map(
-                (unit) => html`<button
+            <div class="flex flex-wrap items-center justify-end gap-1 rounded-xl border border-white/10 bg-black p-1">
+              ${([
+                ['home_assistant', 'HA default'],
+                ['imperial', 'Miles / mph'],
+                ['metric', 'Kilometers'],
+              ] as const).map(
+                ([unit, label]) => html`<button
                   type="button"
                   ?disabled=${!canConfigure}
                   @click=${() => void panel.updateSettings({ unit_system: unit })}
-                  class="min-h-[34px] whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-40 ${snapshot
-                    .settings.unitSystem === unit
+                  class="min-h-[34px] whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${snapshot
+                    .settings.unitSystemSource === unit
                     ? 'bg-cyan-500 font-semibold text-black'
                     : 'text-zinc-400 hover:text-zinc-200'}"
-                >${unit === 'imperial' ? 'Miles / mph' : 'Kilometers'}</button>`
+                >${label}</button>`
               )}
             </div>
           </div>
 
-          <div class="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-2">
-            <div>
-              <div class="text-sm font-medium text-zinc-100">Map source</div>
-              <div class="text-xs text-zinc-400">${mapSourceLabel(snapshot.settings.mapSource)}</div>
-              ${snapshot.settings.mapSource !== 'amoled'
-                ? html`<div class="mt-1 max-w-sm text-[11px] leading-relaxed text-amber-400/80">
-                    Optional external or self-hosted raster tiles reveal the viewed map area to the
-                    tile provider. No GPS coordinates are sent to routing or geocoding services.
-                  </div>`
-                : html`<div class="mt-1 max-w-sm text-[11px] leading-relaxed text-zinc-500">
-                    No basemap requests. Only real markers, HA zones and accuracy circles are drawn.
-                  </div>`}
+          <div class="space-y-2.5 border-t border-white/[0.06] pt-2">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="text-sm font-medium text-zinc-100">Map source</div>
+                <div class="text-xs text-zinc-400">${mapSourceLabel(snapshot.settings.mapSourceConfigured)}</div>
+              </div>
+              <span class="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-zinc-400">
+                ${snapshot.settings.externalTilesConsent ? 'Network tiles allowed' : 'Offline only'}
+              </span>
             </div>
-            <a
-              href="/config/integrations/integration/xlab_family_locator"
-              class="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/5"
-            >Configure</a>
+            <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+              <button
+                type="button"
+                ?disabled=${!canConfigure}
+                @click=${() => void panel.updateMapSource('amoled', false, '', '')}
+                class="min-h-[42px] rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${snapshot
+                  .settings.mapSourceConfigured === 'amoled'
+                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  : 'border-white/10 bg-black text-zinc-300 hover:border-white/20'}"
+              >AMOLED offline</button>
+              <button
+                type="button"
+                ?disabled=${!canConfigure}
+                @click=${() => void panel.updateMapSource('carto_dark', true, snapshot.settings.mapTileUrl, '© OpenStreetMap contributors · CARTO')}
+                class="min-h-[42px] rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${snapshot
+                  .settings.mapSourceConfigured === 'carto_dark' && snapshot.settings.externalTilesConsent
+                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  : 'border-white/10 bg-black text-zinc-300 hover:border-white/20'}"
+              >${snapshot.settings.externalTilesConsent ? 'CARTO Dark Matter' : 'Enable CARTO (network)'}</button>
+              <a
+                href="/config/integrations/integration/xlab_family_locator"
+                class="flex min-h-[42px] items-center justify-center rounded-lg border border-white/10 bg-black px-2.5 text-center text-xs font-medium text-zinc-300 hover:border-white/20"
+              >Self-hosted tiles</a>
+            </div>
+            ${snapshot.settings.mapSourceConfigured === 'carto_dark' && !snapshot.settings.externalTilesConsent
+              ? html`<div class="rounded-lg border border-amber-500/30 bg-amber-950/25 p-3 text-[11px] leading-relaxed text-amber-100">
+                  External tiles are configured but disabled until you explicitly allow network tile requests.
+                  The button above enables CARTO Dark Matter and records consent.
+                </div>`
+              : snapshot.settings.mapSourceConfigured === 'amoled'
+                ? html`<div class="text-[11px] leading-relaxed text-zinc-500">
+                    AMOLED offline is the default: no basemap requests. Enable CARTO Dark Matter for real
+                    roads, labels, buildings and parks. The tile provider sees the viewed map area.
+                  </div>`
+                : html`<div class="text-[11px] leading-relaxed text-amber-400/80">
+                    Network tiles are enabled. No GPS coordinates are sent to routing or geocoding services.
+                    CARTO/OSM attribution is displayed on the map.
+                  </div>`}
           </div>
 
           <div class="border-t border-white/[0.06] pt-2">
