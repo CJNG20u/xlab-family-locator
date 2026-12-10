@@ -17,6 +17,7 @@ from .const import (
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     CONF_STALE_AFTER_MINUTES,
+    CONF_TRIP_AUTO_LOCATION_REFRESH,
     CONF_TRIP_HISTORY_VISIBILITY,
     CONF_TRIP_MAX_ACCURACY_METERS,
     CONF_TRIP_MAX_GAP_MINUTES,
@@ -31,6 +32,7 @@ from .const import (
     DEFAULT_MAP_TILE_URL,
     DEFAULT_OPTIONS,
     DEFAULT_STALE_AFTER_MINUTES,
+    DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
     DEFAULT_TRIP_HISTORY_VISIBILITY,
     DEFAULT_TRIP_MAX_ACCURACY_METERS,
     DEFAULT_TRIP_MAX_GAP_MINUTES,
@@ -151,6 +153,13 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
+            vol.Optional(
+                CONF_TRIP_AUTO_LOCATION_REFRESH,
+                default=options.get(
+                    CONF_TRIP_AUTO_LOCATION_REFRESH,
+                    DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
+                ),
+            ): selector.BooleanSelector(),
             vol.Optional(
                 CONF_TRIP_HISTORY_VISIBILITY,
                 default=options.get(CONF_TRIP_HISTORY_VISIBILITY, DEFAULT_TRIP_HISTORY_VISIBILITY),

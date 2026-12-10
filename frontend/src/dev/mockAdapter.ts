@@ -9,6 +9,7 @@
 import type {
   AddFamilyMemberInput,
   HaUser,
+  MemberDiagnostics,
   TripHistoryQuery,
   TripHistoryResult,
   EntityDiscovery,
@@ -167,7 +168,11 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         endPlaceId: null,
         durationMinutes: 18,
         distanceMiles: 3.2,
+        recordedDistanceMiles: 3.2,
+        distanceAvailable: true,
+        distanceEstimated: false,
         avgSpeedMph: 22,
+        avgSpeedSource: 'recorded_distance',
         maxSpeedMph: 41,
         maxSpeedSource: 'native',
         movementType: 'driving',
@@ -178,6 +183,9 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         endAddress: null,
         lastUpdatedIso: now(),
         hasEstimatedSegments: false,
+        hasGpsGaps: false,
+        routePoints: [[0.0006,0.0004],[0.0011,0.0006],[0.0015,0.0009],[0.002,0.0012]],
+        gapConnections: [],
         segments: [{ id: 'demo_seg_active', source: 'recorded_gps', coordinates: [[0.0006,0.0004],[0.0011,0.0006],[0.0015,0.0009],[0.002,0.0012]] }],
       },
     ],
@@ -228,6 +236,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       staleAfterMinutes: 15,
       allowNonAdminViewers: false,
       tripRetentionDays: 90,
+      tripAutoLocationRefresh: false,
       tripHistoryVisibility: 'admins',
     },
     capabilities: {
@@ -252,7 +261,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.1.0-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.2.3-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -475,7 +484,8 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     return {
       trips,
       total: trips.length,
-      totalDistanceMiles: trips.reduce((total, trip) => total + trip.distanceMiles, 0),
+      totalDistanceMiles: trips.reduce((total, trip) => total + (trip.distanceMiles ?? 0), 0),
+      totalDistanceAvailable: trips.some((trip) => trip.distanceAvailable),
       totalDurationMinutes: trips.reduce((total, trip) => total + trip.durationMinutes, 0),
       offset: 0,
       limit: 50,
@@ -496,6 +506,25 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
 
   async listUsers(): Promise<HaUser[]> {
     return [{ id: 'demo_user', name: 'Demo User', isAdmin: true, isActive: true }];
+  }
+
+  async getMemberDiagnostics(memberId: string): Promise<MemberDiagnostics> {
+    return {
+      memberId,
+      recorderAvailable: true,
+      lastGpsUpdateIso: now(),
+      accuracyMeters: 18,
+      gpsUpdatesLastHour: 14,
+      rawGpsUpdatesLastHour: 16,
+      averageIntervalSeconds: 240,
+      nativeSpeedAvailable: true,
+      activityAvailable: true,
+      geocodedLocationAvailable: true,
+      acceptedSamples: 14,
+      rejectedSamples: 2,
+      rejectionReasons: { low_accuracy: 1, impossible_speed: 1 },
+      message: null,
+    };
   }
 
   async updateMemberHistory(

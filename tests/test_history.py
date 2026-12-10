@@ -77,7 +77,7 @@ async def test_builds_samples_with_historical_geocoded_address(
     }
 
     async def fake_query(_hass, entity_id, _start, _end):
-        return states.get(entity_id, [])
+        return states.get(entity_id, []), False
 
     monkeypatch.setattr(history_module, "recorder_is_available", lambda _hass: True)
     monkeypatch.setattr(history_module, "_query_states", fake_query)
@@ -104,8 +104,8 @@ async def test_hides_address_when_location_does_not_match(
 ) -> None:
     async def fake_query(_hass, entity_id, _start, _end):
         if entity_id == "device_tracker.phone":
-            return [tracker_state(0)]
-        return [address_state(0, lat=10.0, lng=10.0)]
+            return [tracker_state(0)], False
+        return [address_state(0, lat=10.0, lng=10.0)], False
 
     monkeypatch.setattr(history_module, "recorder_is_available", lambda _hass: True)
     monkeypatch.setattr(history_module, "_query_states", fake_query)
@@ -151,7 +151,7 @@ async def test_invalid_coordinates_are_not_returned(
     )
 
     async def fake_query(_hass, entity_id, _start, _end):
-        return [broken] if entity_id == "device_tracker.phone" else []
+        return ([broken] if entity_id == "device_tracker.phone" else []), False
 
     monkeypatch.setattr(history_module, "recorder_is_available", lambda _hass: True)
     monkeypatch.setattr(history_module, "_query_states", fake_query)
@@ -166,3 +166,57 @@ async def test_invalid_coordinates_are_not_returned(
     )
     assert result.samples == []
     assert "No historical GPS" in (result.message or "")
+
+
+async def test_history_uses_all_state_updates_not_only_state_changes(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GPS attribute changes must survive Recorder retrieval."""
+    calls: list[tuple] = []
+
+    def fake_significant_states(*args):
+        calls.append(args)
+        return {"device_tracker.phone": [tracker_state(0)]}
+
+    class FakeRecorder:
+        async def async_add_executor_job(self, func, *args):
+            return func(*args)
+
+    monkeypatch.setattr(history_module.history, "get_significant_states", fake_significant_states)
+    monkeypatch.setattr(history_module, "get_instance", lambda _hass: FakeRecorder())
+
+    states, truncated = await history_module._query_states(
+        hass, "device_tracker.phone", START, START + timedelta(minutes=15)
+    )
+
+    assert states
+    assert truncated is False
+    assert calls
+    # entity_ids, filters, include_start_state, significant_changes_only
+    assert calls[0][3] == ["device_tracker.phone"]
+    assert calls[0][6] is False
+
+
+async def test_address_is_matched_just_after_gps_sample(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Companion address updates may arrive a few seconds after the GPS fix."""
+
+    async def fake_query(_hass, entity_id, _start, _end):
+        if entity_id == "device_tracker.phone":
+            return [tracker_state(0)], False
+        return [address_state(1)], False
+
+    monkeypatch.setattr(history_module, "recorder_is_available", lambda _hass: True)
+    monkeypatch.setattr(history_module, "_query_states", fake_query)
+
+    result = await async_get_history_samples(
+        hass,
+        member(address_entity_id="sensor.phone_geocoded_location"),
+        START,
+        START + timedelta(minutes=10),
+        zones=[],
+        settings=TripSettings(),
+    )
+
+    assert result.samples[0].address_label == "Testville, Test State, Testland"

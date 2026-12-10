@@ -147,19 +147,43 @@ export interface TripRecord {
   startPlaceId?: string | null;
   endPlaceId?: string | null;
   durationMinutes: number;
-  distanceMiles: number;
+  distanceMiles: number | null;
+  recordedDistanceMiles: number | null;
+  distanceAvailable: boolean;
+  distanceEstimated: boolean;
   avgSpeedMph: number | null;
+  avgSpeedSource: string | null;
   maxSpeedMph: number | null;
-  hasEstimatedSegments: boolean;
-  movementType: TripMovementType;
-  movementSource: 'activity_sensor' | 'estimated_speed' | 'unknown';
   maxSpeedSource: 'native' | 'estimated_gps' | null;
+  hasEstimatedSegments: boolean;
+  hasGpsGaps: boolean;
+  movementType: TripMovementType;
+  movementSource: 'activity_sensor' | 'speed_sensor' | 'estimated_speed' | 'unknown';
   recordedPoints: number;
   dataCompletenessPercent: number;
   startAddress: string | null;
   endAddress: string | null;
   lastUpdatedIso: string;
   segments: RouteSegment[];
+  routePoints: Coordinate[];
+  gapConnections: Coordinate[][];
+}
+
+export interface MemberDiagnostics {
+  memberId: string;
+  recorderAvailable: boolean;
+  lastGpsUpdateIso: string | null;
+  accuracyMeters: number | null;
+  gpsUpdatesLastHour: number;
+  rawGpsUpdatesLastHour: number;
+  averageIntervalSeconds: number | null;
+  nativeSpeedAvailable: boolean;
+  activityAvailable: boolean;
+  geocodedLocationAvailable: boolean;
+  acceptedSamples: number;
+  rejectedSamples: number;
+  rejectionReasons: Record<string, number>;
+  message: string | null;
 }
 
 export interface RouteSegment {
@@ -250,6 +274,7 @@ export interface LocatorSettings {
   staleAfterMinutes: number;
   allowNonAdminViewers: boolean;
   tripRetentionDays: number;
+  tripAutoLocationRefresh: boolean;
   tripHistoryVisibility: 'admins' | 'viewers';
 }
 
@@ -417,6 +442,7 @@ export interface TripHistoryResult {
   trips: TripRecord[];
   total: number;
   totalDistanceMiles: number;
+  totalDistanceAvailable: boolean;
   totalDurationMinutes: number;
   offset: number;
   limit: number;
@@ -450,6 +476,7 @@ export interface FamilyLocatorAdapter {
   queryTrips(query: TripHistoryQuery): Promise<TripHistoryResult>;
   purgeMemberTrips(memberId: string): Promise<{ removed: number }>;
   listUsers(): Promise<HaUser[]>;
+  getMemberDiagnostics(memberId: string): Promise<MemberDiagnostics>;
   updateMemberHistory(
     memberId: string,
     patch: { history_shared?: boolean; history_user_id?: string | null }

@@ -20,6 +20,7 @@ from .const import (
     WS_GET_SNAPSHOT,
     WS_MAP_SOURCE_UPDATE,
     WS_MEMBER_ADD,
+    WS_MEMBER_DIAGNOSTICS,
     WS_MEMBER_REMOVE,
     WS_MEMBER_REQUEST_LOCATION,
     WS_MEMBER_SET_SHARING,
@@ -381,6 +382,34 @@ async def websocket_settings_update(
     connection.send_result(msg["id"], {"updated": True})
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_MEMBER_DIAGNOSTICS,
+        vol.Required("member_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_member_diagnostics(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return privacy-safe tracking diagnostics for one member."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        result = await data.async_member_diagnostics(connection.user, msg["member_id"])
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Member not found")
+        return
+    except PermissionError:
+        _send_unauthorized(connection, msg)
+        return
+    connection.send_result(msg["id"], result)
+
+
 @callback
 @websocket_api.websocket_command(
     {
@@ -491,6 +520,7 @@ COMMANDS = (
     websocket_settings_update,
     websocket_map_set_source,
     websocket_member_request_location,
+    websocket_member_diagnostics,
     websocket_trips_query,
     websocket_trips_purge,
     websocket_users_list,

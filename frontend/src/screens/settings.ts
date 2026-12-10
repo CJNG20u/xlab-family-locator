@@ -15,7 +15,7 @@ import type {
   FamilyMember,
   MobileAppDevice,
 } from '@/types/familyLocator';
-import { formatRelativeTime } from '@/utils/formatters';
+import { formatAccuracy, formatRelativeTime } from '@/utils/formatters';
 
 function trackerItems(discovery: EntityDiscovery | null): DiscoveredEntity[] {
   if (!discovery) return [];
@@ -446,6 +446,7 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
             : snapshot.members.map((member) => {
                 const isEditing = panel.editingMemberId === member.id;
                 const warning = warningText(member);
+                const diagnostics = panel.memberDiagnostics[member.id];
                 return html`
                   <div class="space-y-3 py-3.5">
                     <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -508,6 +509,9 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                                 Detected trip summaries and recorded routes. ${snapshot.settings.tripHistoryVisibility === 'viewers'
                                   ? 'Authorized viewers with sharing enabled can read this member’s history.'
                                   : 'Only administrators can read trip history while visibility is set to administrators.'}
+                                ${snapshot.settings.tripAutoLocationRefresh
+                                  ? ' Optional automatic native location requests are enabled for active trips (max 5/hour, 15-minute spacing).'
+                                  : ' Automatic native refresh is off; Request location update remains available manually.'}
                               </div>
                             </div>
                             <button
@@ -551,6 +555,79 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                                 </span>`
                               : html`<button type="button" class="min-h-[32px] rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 text-[11px] text-rose-200 hover:bg-rose-500/20" @click=${() => (panel.pendingPurgeMemberId = member.id)}>Delete trip records</button>`}
                           </div>
+                        </div>`
+                      : nothing}
+                    ${canConfigure
+                      ? html`<div class="space-y-2.5 rounded-xl border border-white/10 bg-black/40 p-3">
+                          <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <div class="text-xs font-medium text-zinc-200">Tracking diagnostics</div>
+                              <div class="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+                                Privacy-safe Recorder and sensor health for this device. No coordinates or addresses are included.
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              class="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-[11px] text-zinc-200 hover:bg-white/[0.08] disabled:opacity-50"
+                              ?disabled=${panel.diagnosticsLoading[member.id]}
+                              @click=${() => void panel.loadMemberDiagnostics(member.id)}
+                            >${icon('Radio', { size: 12, className: panel.diagnosticsLoading[member.id] ? 'animate-pulse' : '' })}<span>${panel.diagnosticsLoading[member.id] ? 'Checking…' : 'Check device'}</span></button>
+                          </div>
+                          ${diagnostics
+                            ? html`<div class="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
+                                <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2">
+                                  <div class="text-zinc-500">Last GPS update</div>
+                                  <div class="mt-0.5 text-zinc-200">${diagnostics.lastGpsUpdateIso ? formatRelativeTime(diagnostics.lastGpsUpdateIso) : 'None in last hour'}</div>
+                                </div>
+                                <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2">
+                                  <div class="text-zinc-500">GPS accuracy</div>
+                                  <div class="mt-0.5 text-zinc-200">${formatAccuracy(diagnostics.accuracyMeters, snapshot.settings.unitSystem)}</div>
+                                </div>
+                                <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2">
+                                  <div class="text-zinc-500">Updates last hour</div>
+                                  <div class="mt-0.5 text-zinc-200">${diagnostics.gpsUpdatesLastHour} accepted · ${diagnostics.rawGpsUpdatesLastHour} raw</div>
+                                </div>
+                                <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2">
+                                  <div class="text-zinc-500">Average interval</div>
+                                  <div class="mt-0.5 text-zinc-200">${diagnostics.averageIntervalSeconds !== null ? `${Math.round(diagnostics.averageIntervalSeconds / 60)} min` : 'Unavailable'}</div>
+                                </div>
+                                <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2">
+                                  <div class="text-zinc-500">Accepted / rejected</div>
+                                  <div class="mt-0.5 text-zinc-200">${diagnostics.acceptedSamples} / ${diagnostics.rejectedSamples}</div>
+                                </div>
+                                <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2">
+                                  <div class="text-zinc-500">Recorder</div>
+                                  <div class="mt-0.5 ${diagnostics.recorderAvailable ? 'text-emerald-300' : 'text-amber-300'}">${diagnostics.recorderAvailable ? 'Available' : 'Unavailable'}</div>
+                                </div>
+                              </div>
+                              <div class="flex flex-wrap gap-2 text-[11px]">
+                                <span class="rounded-full border px-2 py-0.5 ${diagnostics.nativeSpeedAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-white/10 text-zinc-500'}">Speed sensor ${diagnostics.nativeSpeedAvailable ? 'available' : 'missing'}</span>
+                                <span class="rounded-full border px-2 py-0.5 ${diagnostics.activityAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-white/10 text-zinc-500'}">Activity sensor ${diagnostics.activityAvailable ? 'available' : 'missing'}</span>
+                                <span class="rounded-full border px-2 py-0.5 ${diagnostics.geocodedLocationAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-white/10 text-zinc-500'}">Geocoded address ${diagnostics.geocodedLocationAvailable ? 'available' : 'missing'}</span>
+                              </div>
+                              ${Object.keys(diagnostics.rejectionReasons).length > 0
+                                ? html`<div class="text-[11px] text-zinc-400">
+                                    Rejected samples: ${Object.entries(diagnostics.rejectionReasons).map(([reason, count]) => `${reason.replaceAll('_', ' ')} (${count})`).join(' · ')}
+                                  </div>`
+                                : nothing}
+                              <div class="rounded-lg border border-white/[0.06] bg-black/50 p-2 text-[11px] leading-relaxed text-zinc-400">
+                                ${!diagnostics.recorderAvailable
+                                  ? 'Recorder is unavailable or the tracker is excluded. Enable Recorder and include this tracker entity for trip history.'
+                                  : diagnostics.gpsUpdatesLastHour < 4
+                                    ? 'Sparse updates. On Android, enable high-accuracy location and allow background location for the Companion app. iOS may throttle background updates; this is an operating-system limitation.'
+                                    : 'GPS updates are arriving. If routes remain sparse, check accuracy thresholds and device battery optimisation.'}
+                                ${diagnostics.rejectionReasons.low_accuracy
+                                  ? ' Some fixes exceeded the maximum accuracy threshold; increase the threshold or improve GPS reception.'
+                                  : ''}
+                                ${diagnostics.rejectionReasons.impossible_speed
+                                  ? ' Some fixes looked like impossible jumps and were rejected as drift.'
+                                  : ''}
+                                ${!diagnostics.activityAvailable
+                                  ? ' The Companion activity sensor is not mapped; movement type may be estimated.'
+                                  : ''}
+                              </div>
+                            </div>`
+                            : html`<p class="text-[11px] text-zinc-500">Run a privacy-safe check to see Recorder availability, GPS update cadence and rejection reasons.</p>`}
                         </div>`
                       : nothing}
                     ${!member.addressEntityId

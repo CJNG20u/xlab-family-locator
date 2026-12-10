@@ -44,6 +44,7 @@ function snapshot(): FamilyLocatorSnapshot {
       staleAfterMinutes: 15,
       allowNonAdminViewers: false,
       tripRetentionDays: 90,
+      tripAutoLocationRefresh: false,
       tripHistoryVisibility: 'admins',
     },
     capabilities: {
@@ -88,6 +89,7 @@ function createHass() {
         trips: [],
         total: 0,
         totalDistanceMiles: 0,
+        totalDistanceAvailable: false,
         totalDurationMinutes: 0,
         offset: 0,
         limit: 50,
@@ -103,6 +105,24 @@ function createHass() {
     }
     if (message.type === 'xlab_family_locator/users/list') {
       return { users: [{ id: 'user_1', name: 'Admin', isAdmin: true, isActive: true }] };
+    }
+    if (message.type === 'xlab_family_locator/members/diagnostics') {
+      return {
+        memberId: 'member_1',
+        recorderAvailable: true,
+        lastGpsUpdateIso: '2026-01-01T00:00:00Z',
+        accuracyMeters: 15,
+        gpsUpdatesLastHour: 10,
+        rawGpsUpdatesLastHour: 12,
+        averageIntervalSeconds: 300,
+        nativeSpeedAvailable: true,
+        activityAvailable: false,
+        geocodedLocationAvailable: true,
+        acceptedSamples: 10,
+        rejectedSamples: 2,
+        rejectionReasons: { low_accuracy: 2 },
+        message: null,
+      };
     }
     if (message.type === 'xlab_family_locator/discover_entities') {
       return {
@@ -257,5 +277,12 @@ describe('HomeAssistantWsAdapter', () => {
       member_id: 'member_1',
       history_shared: false,
       history_user_id: null,
+    });
+
+    const diagnostics = await adapter.getMemberDiagnostics('member_1');
+    expect(diagnostics.recorderAvailable).toBe(true);
+    expect(hass.callWS).toHaveBeenLastCalledWith({
+      type: 'xlab_family_locator/members/diagnostics',
+      member_id: 'member_1',
     });
   });

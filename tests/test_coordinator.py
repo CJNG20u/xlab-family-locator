@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -339,3 +339,70 @@ async def test_active_trip_routes_respect_history_permissions(
     viewer_snapshot = data.snapshot_for_user(hass_read_only_user)
     assert viewer_snapshot["trips"][0]["id"] == "trip_active"
     assert viewer_snapshot["members"][0]["activeTripId"] == "trip_active"
+
+
+async def test_history_permission_is_rechecked_after_async_query(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_read_only_user,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A revocation during a Recorder query must prevent returning results."""
+    from custom_components.xlab_family_locator.trip_manager import HistoryQuery
+
+    add_phone_states(hass)
+    data = hass.data[DOMAIN][config_entry.entry_id]
+    member = await data.async_add_member(member_payload())
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            **config_entry.options,
+            "allow_non_admin_viewers": True,
+            "trip_history_visibility": "viewers",
+        },
+    )
+    await hass.async_block_till_done()
+
+    async def revoke_during_query(*_args, **_kwargs):
+        current = data.store.get_member(member.id)
+        assert current is not None
+        data.store.replace_member(
+            current.apply_update({"history_shared": False}, existing=data.store.members)
+        )
+        return HistoryQuery([], recorder_available=False)
+
+    monkeypatch.setattr(data.trip_manager, "async_query_member", revoke_during_query)
+    now = datetime.now(UTC)
+    with pytest.raises(PermissionError):
+        await data.async_query_trips(
+            hass_read_only_user,
+            member_id=member.id,
+            start=now - timedelta(hours=1),
+            end=now,
+            offset=0,
+            limit=50,
+        )
+
+
+async def test_attribute_only_tracker_updates_are_observed(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    """GPS attribute changes while state stays not_home must reach trip sampling."""
+    add_phone_states(hass)
+    data = hass.data[DOMAIN][config_entry.entry_id]
+    member = await data.async_add_member(member_payload())
+    await hass.async_block_till_done()
+    first = len(data.trip_manager._live_samples.get(member.id, []))
+
+    hass.states.async_set(
+        "device_tracker.phone",
+        "not_home",
+        {
+            "friendly_name": "Phone",
+            "latitude": 45.51,
+            "longitude": -122.59,
+            "gps_accuracy": 12,
+        },
+    )
+    await hass.async_block_till_done()
+    assert len(data.trip_manager._live_samples.get(member.id, [])) > first

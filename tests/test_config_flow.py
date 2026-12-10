@@ -137,6 +137,7 @@ async def test_options_flow_updates_trip_thresholds_and_visibility(
             "trip_max_gap_minutes": 45,
             "trip_history_retention_days": "30",
             "trip_history_visibility": "viewers",
+            "trip_auto_location_refresh": True,
         },
     )
     await hass.async_block_till_done()
@@ -149,3 +150,4 @@ async def test_options_flow_updates_trip_thresholds_and_visibility(
     assert config_entry.options["trip_max_gap_minutes"] == 45
     assert config_entry.options["trip_history_retention_days"] == "30"
     assert config_entry.options["trip_history_visibility"] == "viewers"
+    assert config_entry.options["trip_auto_location_refresh"] is True

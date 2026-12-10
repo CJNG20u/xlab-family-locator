@@ -188,3 +188,42 @@ async def test_purge_member_removes_only_that_member(hass: HomeAssistant) -> Non
     manager.store.trips.extend([make_trip("member_1"), make_trip("member_2")])
     assert manager.purge_member("member_1") == 1
     assert [trip.member_id for trip in manager.store.trips] == ["member_2"]
+
+
+async def test_history_cache_is_isolated_by_authorization_scope(
+    hass: HomeAssistant,
+) -> None:
+    manager = TripManager(hass, TripStore(hass, "auth_cache"))
+    member = MemberConfig(
+        id="member_1",
+        name="Test Person",
+        role="member",
+        platform="android",
+        device_model="Test Phone",
+        tracker_entity_id="device_tracker.phone",
+        created_at=(START - timedelta(days=1)).isoformat(),
+    )
+    now = datetime.now(UTC)
+    await manager.async_query_member(
+        member,
+        now - timedelta(hours=6),
+        now,
+        settings(),
+        auth_scope="user_a|viewer",
+    )
+    await manager.async_query_member(
+        member,
+        now - timedelta(hours=6),
+        now,
+        settings(),
+        auth_scope="user_b|viewer",
+    )
+    assert len(manager._cache) == 2
+    await manager.async_query_member(
+        member,
+        now - timedelta(hours=6),
+        now,
+        settings(),
+        auth_scope="user_a|viewer",
+    )
+    assert len(manager._cache) == 2

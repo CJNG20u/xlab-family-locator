@@ -251,11 +251,14 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
               <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-400">
                 <span>${activeTrip.recordedPoints} GPS points</span>
                 <span aria-hidden="true">·</span>
-                <span>${activeTrip.dataCompletenessPercent.toFixed(0)}% data completeness</span>
+                <span>${activeTrip.recordedPoints >= 2 ? `${activeTrip.dataCompletenessPercent.toFixed(0)}% sample coverage` : 'Insufficient GPS data'}</span>
+                ${activeTrip.distanceEstimated
+                  ? html`<span aria-hidden="true">·</span><span class="text-amber-300">Partial route</span>`
+                  : nothing}
                 <span aria-hidden="true">·</span>
                 <span>Updated ${formatRelativeTime(activeTrip.lastUpdatedIso)}</span>
               </div>
-              ${activeTrip.hasEstimatedSegments
+              ${(activeTrip.hasEstimatedSegments || activeTrip.hasGpsGaps)
                 ? html`<div class="mt-1 text-[11px] text-amber-300">Route includes a recorded GPS gap shown as a dashed line.</div>`
                 : nothing}
             </div>`
@@ -275,7 +278,9 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
             </div>
             <div class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">
               ${activeTrip
-                ? formatDistance(activeTrip.distanceMiles, snapshot.settings.unitSystem)
+                ? activeTrip.distanceAvailable && activeTrip.distanceMiles !== null
+                  ? `${activeTrip.distanceEstimated ? '~' : ''}${formatDistance(activeTrip.distanceMiles, snapshot.settings.unitSystem)}`
+                  : 'Unavailable'
                 : formatDistance(activeMember.distanceFromHomeMiles, snapshot.settings.unitSystem)}
             </div>
             <div class="truncate text-[11px] text-zinc-500">${activeTrip ? 'Trip distance' : 'From home · straight-line'}</div>

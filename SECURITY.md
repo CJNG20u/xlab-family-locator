@@ -102,12 +102,15 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Native enrollment is restricted to devices registered by the official Home Assistant `mobile_app` integration.
 - Readable addresses come from the Companion geocoded-location sensor; xLab does not reverse-geocode GPS itself.
 - Trip history uses only supported Home Assistant Recorder APIs; the integration executes no SQL and does not create a continuous duplicate GPS database.
-- Trip-history queries are server-side authorized per member. Visibility is administrator-only by default, with optional viewer visibility, per-member sharing pause and optional single-user restriction.
+- Trip-history queries are server-side authorized per member. Visibility is administrator-only by default, with optional viewer visibility, per-member sharing pause and optional single-user restriction. An explicit single-user restriction always overrides general viewer visibility.
 - Trip history is never exposed before a member’s enrollment timestamp. Revoked viewer history returns `unauthorized` on the next query.
+- Authorization is re-checked after asynchronous Recorder queries and before cached results are served. History caches are isolated by authorization scope and invalidated when member or option permissions change.
 - Only detected trip summaries and recorded route points are stored locally. Historical queries are bounded, paginated and executed through the Recorder executor.
 - Invalid/out-of-range coordinates, impossible speeds, inaccurate fixes and oversized gaps are rejected. Recorded gaps are never filled as recorded paths.
 - Historical addresses come only from historical Companion Geocoded Location states; current addresses are never applied to past trips.
 - Viewers cannot purge integration-owned trip records. Deleting those records does not purge Home Assistant Recorder history.
+- Tracking diagnostics are administrator-only and return only timestamps, accuracy, counts, availability and rejection reasons. Coordinates and addresses are never included.
+- Optional active-trip location refresh uses the existing native Companion notification channel, respects sharing state and server-side rate limits, and never bypasses operating-system permissions.
 
 ## Known limitations
 
@@ -116,6 +119,8 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Pausing sharing is integration-level only. It does not disable the Companion app’s location collection or reporting.
 - Non-admin viewer access is all-or-nothing for live snapshots. Trip history adds a separate per-member permission layer, but there are no per-screen viewer permissions.
 - Viewers with history access can read the member’s full retained trip range; per-user retention or per-trip redaction is not implemented.
+- Partial routes may show dashed estimated connections between recorded points. They are not recorded GPS and are never used as evidence of a road path.
+- Tracking diagnostics cannot explain OS-level location suppression beyond reporting sparse updates and rejection reasons.
 - Deleting integration-owned trip records does not delete Home Assistant Recorder history.
 - Request Location Update may be delayed or ignored by the Android/iOS Companion app, especially in the background.
 - Optional external map tiles reveal the viewed map area and requesting IP to OpenFreeMap or a self-hosted tile provider.

@@ -3,7 +3,7 @@ import { html, nothing, type TemplateResult } from 'lit';
 import { icon } from '@/components/ui/icons';
 import { errorBanner, memberAvatar } from '@/components/ui/primitives';
 import type { XlabFamilyLocatorPanel } from '@/panel';
-import type { TripMovementType } from '@/types/familyLocator';
+import type { TripMovementType, TripRecord, UnitSystem } from '@/types/familyLocator';
 import {
   formatClockTime,
   formatDayAndTime,
@@ -36,6 +36,20 @@ function movementLabel(type: TripMovementType): string {
     default:
       return 'Movement unknown';
   }
+}
+
+function tripDistanceLabel(trip: TripRecord, unitSystem: UnitSystem): string {
+  if (!trip.distanceAvailable || trip.distanceMiles === null) return 'Distance unavailable';
+  return `${trip.distanceEstimated ? '~' : ''}${formatDistance(trip.distanceMiles, unitSystem)}`;
+}
+
+function tripSpeedLabel(speed: number | null, unitSystem: UnitSystem): string {
+  return speed === null ? 'Speed unavailable' : formatSpeed(speed, unitSystem);
+}
+
+function completenessLabel(trip: TripRecord): string {
+  if (trip.recordedPoints < 2) return 'Insufficient GPS data';
+  return `${trip.dataCompletenessPercent.toFixed(0)}% sample coverage`;
 }
 
 function movementIcon(type: TripMovementType): 'Car' | 'Footprints' | 'Bike' | 'HelpCircle' | 'MapPin' {
@@ -89,18 +103,22 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
             ? () => void panel.updateMapSource('amoled', false, '', '')
             : undefined}
         ></xlab-locator-map>
-        <div class="absolute bottom-3 left-3 z-10 rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3 py-2 backdrop-blur-md">
-          <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
-            <span class="inline-flex items-center gap-2 text-emerald-300">
+        <div class="absolute left-3 top-3 z-10 max-w-[calc(100%-1.5rem)] rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3 py-2 backdrop-blur-md">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-300">
+            <span class="inline-flex items-center gap-1.5 text-emerald-300">
               <span class="inline-block h-0.5 w-5 rounded-full bg-emerald-400"></span>
-              Recorded GPS
+              Recorded
             </span>
-            <span class="inline-flex items-center gap-2 text-amber-300">
+            <span class="inline-flex items-center gap-1.5 text-amber-300">
               <span class="inline-block w-5 border-t-2 border-dashed border-amber-400"></span>
-              GPS gap (dashed bridge)
+              GPS gap
             </span>
-            <span class="inline-flex items-center gap-2 text-zinc-400">
-              ${icon('MapPinned', { size: 13 })} Start / end
+            <span class="inline-flex items-center gap-1.5 text-zinc-300">
+              <span class="inline-block h-1.5 w-1.5 rounded-full bg-zinc-200"></span>
+              GPS points
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-zinc-400">
+              ${icon('MapPinned', { size: 12 })} Start / end
             </span>
           </div>
         </div>
@@ -112,7 +130,7 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
             <div>
               <h2 class="text-sm font-semibold text-zinc-100">Trip History</h2>
               <p class="mt-0.5 text-xs tabular-nums text-zinc-400">
-                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${totalDistance} · ${totalDuration}
+                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${panel.tripsTotalDistanceAvailable ? totalDistance : 'Distance unavailable'} · ${totalDuration}
               </p>
             </div>
             <button
@@ -267,11 +285,14 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                                 ${movementLabel(trip.movementType)}
                               </span>
                               <span aria-hidden="true">·</span>
-                              <span class="font-mono tabular-nums">${formatDistance(trip.distanceMiles, snapshot.settings.unitSystem)}</span>
+                              <span class="font-mono tabular-nums ${trip.distanceAvailable ? '' : 'text-amber-300'}">${tripDistanceLabel(trip, snapshot.settings.unitSystem)}</span>
                               <span aria-hidden="true">·</span>
                               <span class="font-mono tabular-nums">${formatDuration(Math.round(trip.durationMinutes))}</span>
                               <span aria-hidden="true">·</span>
                               <span>${trip.recordedPoints} GPS points</span>
+                              ${trip.distanceEstimated
+                                ? html`<span aria-hidden="true">·</span><span class="text-amber-400">Partial route</span>`
+                                : nothing}
                             </div>
                           </div>
                         </div>
@@ -283,9 +304,9 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                       <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
                         <span>${trip.status === 'active' ? `Updated ${formatRelativeTime(trip.lastUpdatedIso)}` : `Ended ${formatClockTime(trip.endedAtIso ?? trip.lastUpdatedIso)}`}</span>
                         <span aria-hidden="true">·</span>
-                        <span>${trip.dataCompletenessPercent.toFixed(0)}% data completeness</span>
-                        ${trip.status === 'completed' && trip.hasEstimatedSegments
-                          ? html`<span aria-hidden="true">·</span><span class="text-amber-400">Includes GPS gap (dashed)</span>`
+                        <span>${completenessLabel(trip)}</span>
+                        ${trip.status === 'completed' && (trip.hasEstimatedSegments || trip.hasGpsGaps)
+                          ? html`<span aria-hidden="true">·</span><span class="text-amber-400">Includes GPS gap (dashed bridge)</span>`
                           : nothing}
                       </div>
                     </button>
@@ -295,7 +316,10 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                           <div class="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                             <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
                               <div class="text-[11px] text-zinc-400">Distance</div>
-                              <div class="mt-1 font-mono font-semibold tabular-nums text-zinc-100">${formatDistance(trip.distanceMiles, snapshot.settings.unitSystem)}</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums ${trip.distanceAvailable ? 'text-zinc-100' : 'text-amber-300'}">${tripDistanceLabel(trip, snapshot.settings.unitSystem)}</div>
+                              ${trip.distanceEstimated
+                                ? html`<div class="mt-0.5 text-[10px] text-amber-400">Estimated across GPS gap</div>`
+                                : nothing}
                             </div>
                             <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
                               <div class="text-[11px] text-zinc-400">Duration</div>
@@ -303,15 +327,20 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                             </div>
                             <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
                               <div class="text-[11px] text-zinc-400">Avg speed</div>
-                              <div class="mt-1 font-mono font-semibold tabular-nums text-zinc-100">${formatSpeed(trip.avgSpeedMph, snapshot.settings.unitSystem)}</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums text-zinc-100">${tripSpeedLabel(trip.avgSpeedMph, snapshot.settings.unitSystem)}</div>
                             </div>
                             <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
                               <div class="text-[11px] text-zinc-400">Max speed</div>
-                              <div class="mt-1 font-mono font-semibold tabular-nums text-cyan-300">${formatSpeed(trip.maxSpeedMph, snapshot.settings.unitSystem)}</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums text-cyan-300">${tripSpeedLabel(trip.maxSpeedMph, snapshot.settings.unitSystem)}</div>
                             </div>
                           </div>
 
                           <div class="space-y-1 text-xs text-zinc-400">
+                            ${trip.distanceEstimated
+                              ? html`<div class="rounded-lg border border-amber-400/20 bg-amber-500/[0.06] px-2.5 py-2 text-[11px] leading-relaxed text-amber-200">
+                                  Partial route: ${trip.recordedDistanceMiles !== null ? formatDistance(trip.recordedDistanceMiles, snapshot.settings.unitSystem) : 'some distance'} was recorded continuously. The remaining distance is a GPS-gap estimate between recorded points, not a road route.
+                                </div>`
+                              : nothing}
                             <div class="flex items-start gap-2">
                               ${icon('MapPin', { size: 13, className: 'mt-0.5 shrink-0 text-emerald-400' })}
                               <span>Start: ${trip.startLabel}${trip.startAddress && trip.startAddress !== trip.startLabel ? ` · ${trip.startAddress}` : ''}</span>
@@ -320,17 +349,28 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                               ${icon('Waypoints', { size: 13, className: 'mt-0.5 shrink-0 text-rose-400' })}
                               <span>End: ${trip.endLabel}${trip.endAddress && trip.endAddress !== trip.endLabel ? ` · ${trip.endAddress}` : ''}</span>
                             </div>
-                            <div class="text-[11px] text-zinc-500">
-                              ${trip.movementSource === 'activity_sensor'
-                                ? 'Movement type from Companion activity sensor.'
-                                : trip.movementSource === 'estimated_speed'
-                                  ? 'Movement type estimated from recorded GPS speed.'
-                                  : 'Movement type unavailable.'}
-                              ${trip.maxSpeedSource === 'native'
-                                ? ' Max speed measured by native speed sensor/attribute.'
-                                : trip.maxSpeedSource === 'estimated_gps'
-                                  ? ' Max speed estimated from sufficiently spaced GPS fixes.'
-                                  : ''}
+                            <div class="space-y-1 text-[11px] text-zinc-500">
+                              <div>
+                                ${trip.movementSource === 'activity_sensor'
+                                  ? 'Movement type from Companion activity sensor.'
+                                  : trip.movementSource === 'speed_sensor'
+                                    ? 'Movement type corroborated by multiple native speed samples.'
+                                    : trip.movementSource === 'estimated_speed'
+                                      ? 'Movement type estimated from recorded GPS distance and duration.'
+                                      : 'Movement type unavailable.'}
+                              </div>
+                              <div>
+                                ${trip.avgSpeedMph === null
+                                  ? 'Average speed unavailable.'
+                                  : trip.avgSpeedSource === 'estimated_gap_distance'
+                                    ? 'Average speed includes the GPS-gap distance estimate.'
+                                    : 'Average speed uses continuously recorded distance.'}
+                                ${trip.maxSpeedSource === 'native'
+                                  ? ' Max speed measured by native speed sensor/attribute.'
+                                  : trip.maxSpeedSource === 'estimated_gps'
+                                    ? ' Max speed estimated from sufficiently spaced GPS fixes.'
+                                    : ''}
+                              </div>
                             </div>
                           </div>
                         </div>`

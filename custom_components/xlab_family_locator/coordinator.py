@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import math
 import time
@@ -16,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
-from .auth import can_view
+from .auth import can_view, is_active_admin
 from .companion import (
     mobile_app_devices,
     resolve_address_entity,
@@ -28,6 +30,7 @@ from .const import (
     CONF_MAP_ATTRIBUTION,
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
+    CONF_TRIP_AUTO_LOCATION_REFRESH,
     DEFAULT_OPTIONS,
     LEGACY_MAP_SOURCE_CARTO,
     LOCATION_REQUEST_MAX_PER_HOUR,
@@ -37,6 +40,7 @@ from .const import (
     MAP_SOURCE_OPENFREEMAP_DARK,
     MAP_SOURCES,
     OPENFREEMAP_ATTRIBUTION,
+    TRIP_AUTO_LOCATION_REFRESH_INTERVAL_SECONDS,
 )
 from .history import recorder_is_available
 from .models import MemberConfig, MemberValidationError, validate_settings_patch
@@ -78,6 +82,8 @@ class FamilyLocatorData:
         self._trip_store = TripStore(hass, entry.entry_id)
         self.trip_manager = TripManager(hass, self._trip_store)
         self._recover_task: Any = None
+        self._auto_refresh_task: Any = None
+        self._auto_refresh_last: dict[str, float] = {}
 
     @property
     def trip_settings(self) -> TripSettings:
@@ -125,8 +131,11 @@ class FamilyLocatorData:
         if self._unsub_tick is not None:
             self._unsub_tick()
             self._unsub_tick = None
-        if self._recover_task is not None and not self._recover_task.done():
-            self._recover_task.cancel()
+        for task in (self._recover_task, self._auto_refresh_task):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         self._listeners.clear()
         await self.trip_manager.async_save()
         await self.store.async_save()
@@ -207,6 +216,30 @@ class FamilyLocatorData:
         # enabled after the member was enrolled.
         self._refresh_tracked_entities()
         self._notify_listeners()
+        if self.options.get(CONF_TRIP_AUTO_LOCATION_REFRESH) and (
+            self._auto_refresh_task is None or self._auto_refresh_task.done()
+        ):
+            self._auto_refresh_task = self.hass.async_create_task(
+                self._async_auto_refresh_active_trips()
+            )
+
+    async def _async_auto_refresh_active_trips(self) -> None:
+        """Optionally request a native fix for active trips, rate-limited."""
+        if self._stopped:
+            return
+        now = time.monotonic()
+        for trip in self.trip_manager.snapshot_payload():
+            member = self.store.get_member(str(trip.get("memberId")))
+            if member is None or not member.sharing_enabled:
+                continue
+            last = self._auto_refresh_last.get(member.id, 0.0)
+            if now - last < TRIP_AUTO_LOCATION_REFRESH_INTERVAL_SECONDS:
+                continue
+            try:
+                await self.async_request_location_update(member.id)
+            except (LocationRequestRateLimited, LocationRequestUnavailable):
+                continue
+            self._auto_refresh_last[member.id] = now
 
     @callback
     def _notify_listeners(self, _now: Any = None) -> None:
@@ -333,6 +366,7 @@ class FamilyLocatorData:
         self._validate_device_mapping(updated)
         self._validate_entities({entity_id for entity_id in updated.entity_ids if entity_id})
         self.store.replace_member(updated)
+        self.trip_manager.invalidate_cache()
         self._refresh_tracked_entities()
         await self.store.async_save()
         self.async_notify()
@@ -355,6 +389,7 @@ class FamilyLocatorData:
             raise KeyError("member_not_found")
         updated = current.apply_update({"sharing_enabled": enabled}, existing=self.store.members)
         self.store.replace_member(updated)
+        self.trip_manager.invalidate_cache()
         self._refresh_tracked_entities()
         await self.store.async_save()
         self.async_notify()
@@ -382,9 +417,26 @@ class FamilyLocatorData:
         member = self.store.get_member(member_id)
         if member is None or not member.history_shared:
             return False
-        if member.history_user_id and member.history_user_id == user.id:
-            return True
+        # An explicit participant restriction always wins over the general
+        # viewer switch. Otherwise any viewer could bypass it by relying on
+        # ``trip_history_visibility=viewers``.
+        if member.history_user_id:
+            return member.history_user_id == user.id
         return self.options.get("trip_history_visibility") == "viewers"
+
+    def _history_scope(self, user: Any, member: MemberConfig) -> str:
+        """Return an authorization context for cache isolation."""
+        admin = bool(user is not None and getattr(user, "is_admin", False))
+        viewer_id = getattr(user, "id", None) if not admin else "admin"
+        return "|".join(
+            (
+                str(viewer_id),
+                "admin" if admin else "viewer",
+                str(member.history_shared),
+                str(member.history_user_id),
+                str(self.options.get("trip_history_visibility")),
+            )
+        )
 
     async def async_query_trips(
         self,
@@ -404,8 +456,16 @@ class FamilyLocatorData:
             if not self.can_view_history(user, member_id):
                 raise PermissionError("history_unauthorized")
             result = await self.trip_manager.async_query_member(
-                member, start, end, self.trip_settings
+                member,
+                start,
+                end,
+                self.trip_settings,
+                auth_scope=self._history_scope(user, member),
             )
+            # Recorder access is asynchronous. Re-check before returning so a
+            # permission revoked during the query cannot leak history.
+            if not self.can_view_history(user, member_id):
+                raise PermissionError("history_unauthorized")
             self.async_notify()
             return result.payload(offset, limit)
 
@@ -417,6 +477,7 @@ class FamilyLocatorData:
                 "trips": [],
                 "total": 0,
                 "totalDistanceMiles": 0.0,
+                "totalDistanceAvailable": False,
                 "totalDurationMinutes": 0.0,
                 "offset": max(0, offset),
                 "limit": min(max(1, limit), 100),
@@ -434,8 +495,14 @@ class FamilyLocatorData:
         source = "recorder"
         for member in visible:
             result = await self.trip_manager.async_query_member(
-                member, start, end, self.trip_settings
+                member,
+                start,
+                end,
+                self.trip_settings,
+                auth_scope=self._history_scope(user, member),
             )
+            if not self.can_view_history(user, member.id):
+                continue
             all_trips.extend(result.trips)
             if result.message:
                 messages.append(f"{member.name}: {result.message}")
@@ -444,13 +511,18 @@ class FamilyLocatorData:
             address_available = address_available or result.address_available
             if result.source == "integration_store":
                 source = "integration_store"
+        # Final re-check after every asynchronous Recorder call.
+        all_trips = [trip for trip in all_trips if self.can_view_history(user, trip.member_id)]
         all_trips.sort(key=lambda trip: trip.started_at, reverse=True)
         total = len(all_trips)
         page = all_trips[max(0, offset) : max(0, offset) + min(max(1, limit), 100)]
         return {
             "trips": [trip.to_payload() for trip in page],
             "total": total,
-            "totalDistanceMiles": round(sum(trip.distance_miles for trip in all_trips), 2),
+            "totalDistanceMiles": round(
+                sum(trip.distance_miles for trip in all_trips if trip.distance_available),
+                2,
+            ),
             "totalDurationMinutes": round(sum(trip.duration_minutes for trip in all_trips), 1),
             "offset": max(0, offset),
             "limit": min(max(1, limit), 100),
@@ -466,6 +538,15 @@ class FamilyLocatorData:
         removed = self.trip_manager.purge_member(member_id)
         self.async_notify()
         return removed
+
+    async def async_member_diagnostics(self, user: Any, member_id: str) -> dict[str, Any]:
+        """Return privacy-safe tracking diagnostics for an administrator."""
+        if not is_active_admin(user):
+            raise PermissionError("diagnostics_unauthorized")
+        member = self.store.get_member(member_id)
+        if member is None:
+            raise KeyError("member_not_found")
+        return await self.trip_manager.async_member_diagnostics(member, self.trip_settings)
 
     async def async_set_map_source(
         self,
@@ -579,6 +660,7 @@ class FamilyLocatorData:
     def async_options_updated(self) -> None:
         """Refresh subscribers after the options flow changed entry options."""
         self.trip_manager.apply_settings(self.trip_settings)
+        self.trip_manager.invalidate_cache()
         self.async_notify()
 
 

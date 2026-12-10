@@ -532,19 +532,29 @@ export class XlabLocatorMap extends LitElement {
   private routeGapGeoJson(): GeoJsonFeatureCollection {
     const features = [];
     for (const trip of this.trips) {
-      for (let index = 1; index < trip.segments.length; index += 1) {
-        const previous = trip.segments[index - 1]?.coordinates;
-        const next = trip.segments[index]?.coordinates;
-        const from = previous?.[previous.length - 1];
-        const to = next?.[0];
-        if (!from || !to) continue;
+      for (const connection of trip.gapConnections) {
+        if (connection.length < 2) continue;
         features.push({
           type: 'Feature' as const,
           properties: { tripId: trip.id },
           geometry: {
             type: 'LineString' as const,
-            coordinates: [from, to],
+            coordinates: connection,
           },
+        });
+      }
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  private routePointsGeoJson(): GeoJsonFeatureCollection {
+    const features = [];
+    for (const trip of this.trips) {
+      for (const coordinate of trip.routePoints) {
+        features.push({
+          type: 'Feature' as const,
+          properties: { tripId: trip.id },
+          geometry: { type: 'Point' as const, coordinates: coordinate },
         });
       }
     }
@@ -554,9 +564,8 @@ export class XlabLocatorMap extends LitElement {
   private routeEndpointsGeoJson(): GeoJsonFeatureCollection {
     const features = [];
     for (const trip of this.trips) {
-      const first = trip.segments[0]?.coordinates[0];
-      const lastSegment = trip.segments[trip.segments.length - 1];
-      const last = lastSegment?.coordinates[lastSegment.coordinates.length - 1];
+      const first = trip.routePoints[0];
+      const last = trip.routePoints[trip.routePoints.length - 1];
       if (first) {
         features.push({
           type: 'Feature' as const,
@@ -595,6 +604,7 @@ export class XlabLocatorMap extends LitElement {
     this.upsertSource(map, 'xlab-zones', this.zonesGeoJson());
     this.upsertSource(map, 'xlab-routes-recorded', this.routeGeoJson());
     this.upsertSource(map, 'xlab-routes-estimated', this.routeGapGeoJson());
+    this.upsertSource(map, 'xlab-route-points', this.routePointsGeoJson());
     this.upsertSource(map, 'xlab-route-endpoints', this.routeEndpointsGeoJson());
 
     if (!map.getLayer('xlab-accuracy-fill')) {
@@ -673,6 +683,20 @@ export class XlabLocatorMap extends LitElement {
         },
       });
     }
+    if (!map.getLayer('xlab-route-points-circle')) {
+      map.addLayer({
+        id: 'xlab-route-points-circle',
+        type: 'circle',
+        source: 'xlab-route-points',
+        paint: {
+          'circle-radius': 2.6,
+          'circle-color': '#E2E8F0',
+          'circle-opacity': 0.9,
+          'circle-stroke-width': 1,
+          'circle-stroke-color': '#020305',
+        },
+      });
+    }
     if (!map.getLayer('xlab-route-endpoints-circle')) {
       map.addLayer({
         id: 'xlab-route-endpoints-circle',
@@ -729,11 +753,9 @@ export class XlabLocatorMap extends LitElement {
       const bounds = new LngLatBounds();
       let hasRoute = false;
       for (const trip of this.trips) {
-        for (const segment of trip.segments) {
-          for (const coordinate of segment.coordinates) {
-            bounds.extend(coordinate as [number, number]);
-            hasRoute = true;
-          }
+        for (const coordinate of trip.routePoints) {
+          bounds.extend(coordinate as [number, number]);
+          hasRoute = true;
         }
       }
       if (hasRoute) {

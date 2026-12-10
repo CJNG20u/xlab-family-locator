@@ -8,6 +8,7 @@ from custom_components.xlab_family_locator.trips import (
     TripSample,
     TripSettings,
     detect_trips,
+    validate_samples,
 )
 
 START = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
@@ -212,7 +213,13 @@ def test_route_gap_is_disconnected_and_reduces_completeness() -> None:
     assert len(trip.segments) == 2
     assert trip.has_estimated_segments is True
     assert trip.to_payload()["hasEstimatedSegments"] is True
-    assert trip.data_completeness_percent < 100
+    assert trip.distance_estimated is True
+    assert trip.recorded_distance_miles > 0
+    assert len(trip.gap_connections) == 1
+    # Completeness is temporal sample coverage against max_gap, not the
+    # narrower visual route-gap threshold.
+    assert trip.data_completeness_percent == 100
+    assert len(trip.route_points) == len(samples)
 
 
 def test_long_gap_ends_trip() -> None:
@@ -246,3 +253,102 @@ def test_no_movement_activity_unknown_does_not_claim_driving() -> None:
     assert trips
     assert trips[0].movement_source == "estimated_speed"
     assert trips[0].movement_type in ("driving", "walking", "cycling", "unknown")
+
+
+def test_sparse_four_point_trip_keeps_distance_and_points() -> None:
+    """Regression for a 15-minute trip with four irregular GPS fixes."""
+    start = START
+    timestamps = [0, 4, 9, 15]
+    lngs = [0.0, 0.002, 0.006, 0.01]
+    samples = [
+        TripSample(
+            timestamp=start + timedelta(minutes=minutes),
+            lat=45.5,
+            lng=-122.6 + lng,
+            accuracy_m=25,
+            speed_mph=38 if index == 3 else None,
+            speed_source="device_tracker" if index == 3 else None,
+            activity="unknown",
+        )
+        for index, (minutes, lng) in enumerate(zip(timestamps, lngs, strict=True))
+    ]
+    trips = detect_trips("member_1", samples, settings(), now=start + timedelta(minutes=15))
+    assert len(trips) == 1
+    trip = trips[0]
+    assert trip.distance_available is True
+    assert trip.distance_miles > 0
+    assert trip.avg_speed_mph is not None
+    assert trip.recorded_points == 4
+    assert len(trip.route_points) == 4
+    assert trip.data_completeness_percent == 100
+    assert trip.movement_type != "driving"
+    assert trip.movement_source != "speed_sensor"
+    assert trip.distance_estimated is True
+    assert len(trip.gap_connections) >= 1
+
+
+def test_single_speed_sample_does_not_create_zero_distance_trip() -> None:
+    samples = [
+        TripSample(
+            timestamp=START + timedelta(minutes=index * 5),
+            lat=45.5,
+            lng=-122.6,
+            accuracy_m=10,
+            speed_mph=38 if index == 3 else None,
+            speed_source="device_tracker" if index == 3 else None,
+            activity="unknown",
+        )
+        for index in range(4)
+    ]
+    assert detect_trips("member_1", samples, settings(), now=samples[-1].timestamp) == []
+
+
+def test_distance_unavailable_when_points_do_not_displace() -> None:
+    samples = [
+        TripSample(
+            timestamp=START + timedelta(minutes=index * 2),
+            lat=45.5,
+            lng=-122.6,
+            accuracy_m=10,
+            speed_mph=5,
+            speed_source="device_tracker",
+            activity="in_vehicle",
+        )
+        for index in range(4)
+    ]
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert len(trips) == 1
+    trip = trips[0]
+    assert trip.distance_available is False
+    assert trip.distance_miles == 0
+    assert trip.avg_speed_mph is None
+    assert trip.to_payload()["distanceMiles"] is None
+
+
+def test_repeated_coordinates_are_deduplicated_for_route_points() -> None:
+    samples = [
+        TripSample(
+            timestamp=START + timedelta(minutes=index),
+            lat=45.5 if index < 2 else 45.5001,
+            lng=-122.6 if index < 2 else -122.5999,
+            accuracy_m=10,
+            speed_mph=3,
+            speed_source="device_tracker",
+            activity="walking",
+        )
+        for index in range(4)
+    ]
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert len(trips[0].route_points) == 2
+
+
+def test_low_accuracy_sample_is_rejected_and_reported() -> None:
+    samples = moving_samples(count=8)
+    samples[3].accuracy_m = 500
+    report = validate_samples(samples, settings())
+    assert report.rejected.get("low_accuracy") == 1
+    assert len(report.samples) == 7
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].recorded_points == 7

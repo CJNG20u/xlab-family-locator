@@ -405,7 +405,15 @@ async def test_member_history_can_be_restricted_to_one_viewer(
     await viewer.send_json({"id": 82, **query})
     assert (await viewer.receive_json())["success"] is True
 
-    # Point the restriction at a different user and access is revoked.
+    # General viewer visibility must not bypass an explicit restriction.
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            **config_entry.options,
+            CONF_TRIP_HISTORY_VISIBILITY: "viewers",
+        },
+    )
+    await hass.async_block_till_done()
     await admin.send_json(
         {
             "id": 83,
@@ -416,6 +424,46 @@ async def test_member_history_can_be_restricted_to_one_viewer(
     )
     assert (await admin.receive_json())["success"] is True
     await viewer.send_json({"id": 84, **query})
+    result = await viewer.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "unauthorized"
+
+
+async def test_member_diagnostics_are_admin_only_and_privacy_safe(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    add_phone_states(hass)
+    admin = await hass_ws_client(hass)
+    await admin.send_json({"id": 90, **MEMBER_ADD})
+    member_id = (await admin.receive_json())["result"]["memberId"]
+
+    await admin.send_json(
+        {
+            "id": 91,
+            "type": "xlab_family_locator/members/diagnostics",
+            "member_id": member_id,
+        }
+    )
+    result = await admin.receive_json()
+    assert result["success"] is True
+    diagnostics = result["result"]
+    assert diagnostics["memberId"] == member_id
+    assert diagnostics["recorderAvailable"] is False
+    assert "latitude" not in str(diagnostics).lower()
+    assert "longitude" not in str(diagnostics).lower()
+    assert "address" not in str(diagnostics).lower() or "geocodedLocationAvailable" in diagnostics
+
+    viewer = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await viewer.send_json(
+        {
+            "id": 92,
+            "type": "xlab_family_locator/members/diagnostics",
+            "member_id": member_id,
+        }
+    )
     result = await viewer.receive_json()
     assert result["success"] is False
     assert result["error"]["code"] == "unauthorized"

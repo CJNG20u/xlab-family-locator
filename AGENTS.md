@@ -114,12 +114,13 @@ All commands are namespaced `xlab_family_locator/*`.
 | `trips/query` | viewer + per-member history | Bounded, paginated trip history |
 | `trips/purge` | admin | Delete integration-owned trip records |
 | `users/list` | admin | List HA users for optional self-history mapping |
+| `members/diagnostics` | admin | Privacy-safe per-device tracking diagnostics |
 
 - Commands are registered in `async_setup`.
 - Every handler resolves the loaded data object and fails closed with `not_found` after unload.
 - Admin commands use `@websocket_api.require_admin` **and** re-check the user in the handler.
 - Viewer commands check `allow_non_admin_viewers` on every call.
-- Trip-history commands additionally check per-member server-side authorization: administrator, or authorized viewer with member history sharing enabled and either the configured viewer visibility or an explicit user mapping. Re-check on every query.
+- Trip-history commands additionally check per-member server-side authorization: administrator, or authorized viewer with member history sharing enabled and either the configured viewer visibility or an explicit user mapping. An explicit per-member user restriction always overrides general viewer visibility. Re-check before and after every asynchronous Recorder query, and re-check cached results. Cache entries must be isolated by authorization scope.
 - Subscriptions are stored in `connection.subscriptions[msg_id]` and cleaned up on disconnect.
 - Subscription forwards re-check authorization before every send. Revocation sends an `unauthorized` error and removes the subscription.
 - Never broadcast location snapshots via `hass.bus.async_fire`, global dispatcher signals, MQTT, or any shared event that unauthorized users could subscribe to.
@@ -207,9 +208,12 @@ These are release blockers, not suggestions.
 - Trip detection may run over live samples and bounded historical Recorder samples using the same pure engine.
 - Trips are only exposed from the member’s enrollment timestamp onward.
 - Never query or display a member’s trip history without server-side authorization.
-- Store only detected trip summaries and recorded route segments. Never persist a continuous rolling GPS stream.
+- Store only detected trip summaries and recorded route points. Never persist a continuous rolling GPS stream.
+- Historical tracker provenance must use the supported all-state Recorder API (`get_significant_states` with significant-changes-only disabled). `state_changes_during_period` drops attribute-only GPS updates and must not be used for tracker history.
+- Preserve sparse samples. Compute continuous recorded distance separately from uncertain displacement across GPS gaps, and label estimated distance as partial. Never show a misleading zero when distance cannot be calculated.
+- Sample coverage measures the share of trip duration covered by intervals within the configured maximum sample gap. Route-gap segmentation is a separate visual threshold.
 - Recorded route gaps split segments. A dashed bridge may show the gap, but it must never be counted as recorded distance, speed or a recorded path.
-- Historical start/end labels use historical zone or historical Geocoded Location states only. Never apply the current address to a past trip.
+- Historical start/end labels use historical zone or historical Geocoded Location states only. Match addresses in either direction around each GPS timestamp within a bounded tolerance and validate location proximity. Never apply the current address to a past trip.
 - Trip movement classification may use activity first, then labelled GPS-speed estimation. Live activity badges remain sensor-only.
 - Historical GPS sample validation must reject invalid coordinates, impossible speeds, inaccurate fixes and oversized gaps.
 - Recorder unavailability, exclusions, purge and truncation must be reported honestly; never fabricate missing history.
@@ -234,7 +238,7 @@ These are release blockers, not suggestions.
 - On map style/tile failure, show a clear error with Retry and an administrator action to switch to Offline AMOLED. Never leave a silent broken map.
 - Respect provider attribution and tile usage policies.
 - Do not send coordinates to routing or geocoding services in v0.2.x.
-- Historical trip routes must use the same map component, never fictional geometry, and must show recorded segments separately from labelled GPS gaps.
+- Historical trip routes must use the same map component, never fictional geometry, and must show recorded segments, individual GPS points and labelled GPS gaps separately.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
 - Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
 
@@ -316,7 +320,9 @@ Every release candidate must pass:
 - Trip detection thresholds, active/completed trips, GPS-gap segmentation and validation.
 - Recorder history adapter availability, historical address handling and bounded ranges.
 - Trip store merge, retention, purge and reload recovery.
-- Per-member trip-history authorization, viewer revocation and admin purge restrictions.
+- Per-member trip-history authorization, explicit-restriction precedence, viewer revocation, query-time revocation, cache isolation and admin purge restrictions.
+- All-state Recorder retrieval, sparse four-point trips, partial distance, unavailable distance/speed, sample coverage and historical address matching.
+- Privacy-safe diagnostics contain no coordinates or addresses.
 - HA unit-system default resolution.
 - Geocoded address label handling.
 - Old member config without new device/address fields.
@@ -371,7 +377,7 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ## 12. Version 0.2.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling and privacy-safe tracking diagnostics.
 
 **Explicitly not implemented:** routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, continuous GPS recording, Recorder purge, per-screen viewer permissions, OwnTracks, offline recovery.
 
@@ -380,6 +386,14 @@ Do not expand beyond v0.2.x in this release line. Do not simulate unfinished fea
 ---
 
 ## 13. Roadmap
+
+### v0.2.3 — implemented
+- All-state Recorder retrieval for attribute-only GPS updates.
+- Sparse and irregular trip distance, coverage and partial-route handling.
+- Historical address matching in either timestamp direction.
+- History authorization hardening and cache isolation.
+- Privacy-safe tracking diagnostics.
+- Optional active-trip native location refresh.
 
 ### v0.2.0 — implemented
 - Trip detection.

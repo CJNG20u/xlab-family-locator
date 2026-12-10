@@ -6,6 +6,7 @@ import type {
   FamilyLocatorSnapshot,
   HaUser,
   LocationRequestResult,
+  MemberDiagnostics,
   TripHistoryQuery,
   TripHistoryResult,
   MapSourceUpdate,
@@ -24,6 +25,7 @@ const COMMANDS = {
   settingsUpdate: 'xlab_family_locator/settings/update',
   mapSourceUpdate: 'xlab_family_locator/map/set_source',
   memberRequestLocation: 'xlab_family_locator/members/request_location',
+  memberDiagnostics: 'xlab_family_locator/members/diagnostics',
   tripsQuery: 'xlab_family_locator/trips/query',
   tripsPurge: 'xlab_family_locator/trips/purge',
   usersList: 'xlab_family_locator/users/list',
@@ -217,6 +219,13 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
       type: COMMANDS.usersList,
     });
     return result.users;
+  }
+
+  async getMemberDiagnostics(memberId: string): Promise<MemberDiagnostics> {
+    return this.call<MemberDiagnostics>({
+      type: COMMANDS.memberDiagnostics,
+      member_id: memberId,
+    });
   }
 
   async updateMemberHistory(

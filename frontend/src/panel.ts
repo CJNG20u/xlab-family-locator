@@ -13,6 +13,7 @@ import type {
   FamilyLocatorAdapter,
   FamilyLocatorSnapshot,
   HaUser,
+  MemberDiagnostics,
   ScreenId,
   TripRecord,
   TripHistoryResult,
@@ -124,6 +125,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public tripsSource: 'recorder' | 'integration_store' = 'recorder';
   @state() public tripsAddressAvailable = false;
   @state() public tripsTotalDistance = 0;
+  @state() public tripsTotalDistanceAvailable = true;
   @state() public tripsTotalDuration = 0;
   @state() public tripsLimit = 50;
 
@@ -170,6 +172,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public discoveryError: string | null = null;
   @state() public requestCooldowns: Record<string, number> = {};
   @state() public haUsers: HaUser[] = [];
+  @state() public memberDiagnostics: Record<string, MemberDiagnostics> = {};
+  @state() public diagnosticsLoading: Record<string, boolean> = {};
   @state() public usersLoading = false;
   @state() public pendingPurgeMemberId: string | null = null;
   private tripsRequestId = 0;
@@ -287,6 +291,19 @@ export class XlabFamilyLocatorPanel extends LitElement {
     if (!this.placesSelectedId && snapshot.places.length > 0) {
       this.placesSelectedId = snapshot.places[0]?.id ?? null;
     }
+    if (this.screen === 'trips' && snapshot.trips.length > 0) {
+      const liveTrips = snapshot.trips.filter(
+        (trip) =>
+          this.tripsMemberFilter === 'all' || trip.memberId === this.tripsMemberFilter
+      );
+      const liveIds = new Set(liveTrips.map((trip) => trip.id));
+      this.tripsData = [
+        ...liveTrips,
+        ...this.tripsData.filter((trip) => !liveIds.has(trip.id)),
+      ];
+      this.tripsTotal = Math.max(this.tripsTotal, this.tripsData.length);
+      if (liveIds.has(this.tripsSelectedId ?? '')) this.tripsFocusNonce += 1;
+    }
   }
 
   public retry(): void {
@@ -362,6 +379,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.tripsData = append ? [...this.tripsData, ...result.trips] : result.trips;
       this.tripsTotal = result.total;
       this.tripsTotalDistance = result.totalDistanceMiles;
+      this.tripsTotalDistanceAvailable = result.totalDistanceAvailable;
       this.tripsTotalDuration = result.totalDurationMinutes;
       this.tripsMessage = result.message;
       this.tripsRecorderAvailable = result.recorderAvailable;
@@ -401,6 +419,19 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.haUsers = [];
     } finally {
       this.usersLoading = false;
+    }
+  }
+
+  public async loadMemberDiagnostics(memberId: string): Promise<void> {
+    if (!this.adapter || this.diagnosticsLoading[memberId]) return;
+    this.diagnosticsLoading = { ...this.diagnosticsLoading, [memberId]: true };
+    try {
+      const result = await this.adapter.getMemberDiagnostics(memberId);
+      this.memberDiagnostics = { ...this.memberDiagnostics, [memberId]: result };
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    } finally {
+      this.diagnosticsLoading = { ...this.diagnosticsLoading, [memberId]: false };
     }
   }
 

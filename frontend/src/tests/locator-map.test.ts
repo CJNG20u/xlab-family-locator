@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { FamilyMember, LocatorSettings } from '@/types/familyLocator';
+import type { FamilyMember, LocatorSettings, TripRecord } from '@/types/familyLocator';
 
 const mocks = vi.hoisted(() => ({
   maps: [] as any[],
@@ -38,8 +38,14 @@ vi.mock('maplibre-gl', () => {
     getSource(): undefined {
       return undefined;
     }
-    addSource(): void {}
-    addLayer(): void {}
+    sources: Record<string, unknown> = {};
+    layers: unknown[] = [];
+    addSource(id: string, data: unknown): void {
+      this.sources[id] = data;
+    }
+    addLayer(layer: unknown): void {
+      this.layers.push(layer);
+    }
     getLayer(): undefined {
       return undefined;
     }
@@ -128,6 +134,7 @@ const settings: LocatorSettings = {
   staleAfterMinutes: 15,
   allowNonAdminViewers: false,
   tripRetentionDays: 90,
+  tripAutoLocationRefresh: false,
   tripHistoryVisibility: 'admins',
 };
 
@@ -291,5 +298,62 @@ describe('xlab-locator-map lifecycle', () => {
       compact: true,
       customAttribution: undefined,
     });
+    element.remove();
+  });
+
+  it('renders recorded points, segments and dashed GPS gaps separately', async () => {
+    const trip: TripRecord = {
+      id: 'trip_1',
+      memberId: 'member_1',
+      status: 'completed',
+      startedAtIso: '2026-01-01T00:00:00Z',
+      endedAtIso: '2026-01-01T00:15:00Z',
+      startLabel: 'Start',
+      endLabel: 'End',
+      startPlaceId: null,
+      endPlaceId: null,
+      durationMinutes: 15,
+      distanceMiles: 1.2,
+      recordedDistanceMiles: 0.3,
+      distanceAvailable: true,
+      distanceEstimated: true,
+      avgSpeedMph: 5,
+      avgSpeedSource: 'estimated_gap_distance',
+      maxSpeedMph: 38,
+      maxSpeedSource: 'native',
+      hasEstimatedSegments: true,
+      hasGpsGaps: true,
+      movementType: 'unknown',
+      movementSource: 'unknown',
+      recordedPoints: 4,
+      dataCompletenessPercent: 100,
+      startAddress: null,
+      endAddress: null,
+      lastUpdatedIso: '2026-01-01T00:15:00Z',
+      segments: [
+        { id: 'segment_0', source: 'recorded_gps', coordinates: [[-122.6, 45.5], [-122.599, 45.501]] },
+        { id: 'segment_1', source: 'recorded_gps', coordinates: [[-122.595, 45.505], [-122.594, 45.506]] },
+      ],
+      routePoints: [[-122.6, 45.5], [-122.599, 45.501], [-122.595, 45.505], [-122.594, 45.506]],
+      gapConnections: [[[-122.599, 45.501], [-122.595, 45.505]]],
+    };
+    const element = document.createElement('xlab-locator-map') as XlabLocatorMap;
+    element.settings = settings;
+    element.members = [member];
+    element.trips = [trip];
+    element.places = [];
+    document.body.append(element);
+    await element.updateComplete;
+    const map = mocks.maps[mocks.maps.length - 1];
+    map.emit('load');
+    element.requestUpdate();
+    await element.updateComplete;
+
+    const points = map.sources['xlab-route-points'] as { data: { features: unknown[] } };
+    const gaps = map.sources['xlab-routes-estimated'] as { data: { features: unknown[] } };
+    const recorded = map.sources['xlab-routes-recorded'] as { data: { features: unknown[] } };
+    expect(points.data.features).toHaveLength(4);
+    expect(gaps.data.features).toHaveLength(1);
+    expect(recorded.data.features).toHaveLength(2);
     element.remove();
   });

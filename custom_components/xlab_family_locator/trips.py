@@ -8,7 +8,7 @@ invents points: gaps split route segments and all estimates are labelled.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -117,6 +117,19 @@ class TripSample:
 
 
 @dataclass(slots=True)
+class SampleValidation:
+    """Validated samples plus rejection diagnostics (no coordinates logged)."""
+
+    samples: list[TripSample] = field(default_factory=list)
+    rejected: dict[str, int] = field(default_factory=dict)
+    raw_count: int = 0
+
+    @property
+    def rejected_count(self) -> int:
+        return sum(self.rejected.values())
+
+
+@dataclass(slots=True)
 class TripSegment:
     """A continuous sequence of recorded points. Gaps start a new segment."""
 
@@ -158,6 +171,12 @@ class TripRecord:
     end_address: str | None
     segments: list[TripSegment] = field(default_factory=list)
     has_estimated_segments: bool = False
+    recorded_distance_miles: float = 0.0
+    distance_estimated: bool = False
+    distance_available: bool = True
+    route_points: list[list[float]] = field(default_factory=list)
+    gap_connections: list[list[list[float]]] = field(default_factory=list)
+    avg_speed_source: str | None = None
     last_seen_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -189,12 +208,43 @@ class TripRecord:
             "end_address": self.end_address,
             "segments": [segment.to_payload() for segment in self.segments],
             "has_estimated_segments": self.has_estimated_segments,
+            "recorded_distance_miles": self.recorded_distance_miles,
+            "distance_estimated": self.distance_estimated,
+            "distance_available": self.distance_available,
+            "route_points": self.route_points,
+            "gap_connections": self.gap_connections,
+            "avg_speed_source": self.avg_speed_source,
             "last_seen_at": self.last_seen.isoformat(),
             "created_at": self.created_at.isoformat(),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TripRecord:
+        segments = [
+            TripSegment(
+                id=str(segment.get("id") or f"segment_{index}"),
+                coordinates=[
+                    [float(point[0]), float(point[1])]
+                    for point in segment.get("coordinates", [])
+                    if isinstance(point, (list, tuple)) and len(point) >= 2
+                ],
+                source="recorded_gps",
+            )
+            for index, segment in enumerate(data.get("segments") or [])
+            if isinstance(segment, dict)
+        ]
+        route_points = _clean_coordinates(data.get("route_points")) or [
+            coordinate for segment in segments for coordinate in segment.coordinates
+        ]
+        distance = _safe_float(data.get("distance_miles")) or 0.0
+        recorded_points = int(data.get("recorded_points") or 0)
+        distance_available = data.get("distance_available")
+        if distance_available is None:
+            distance_available = len(route_points) >= 2 and (distance > 0 or recorded_points >= 2)
+        recorded_distance = _safe_float(data.get("recorded_distance_miles"))
+        if recorded_distance is None:
+            recorded_distance = sum(_segment_distance(segment.coordinates) for segment in segments)
+        avg_speed = _safe_float(data.get("avg_speed_mph"))
         return cls(
             id=str(data["id"]),
             member_id=str(data["member_id"]),
@@ -206,30 +256,32 @@ class TripRecord:
             start_place_id=_optional_str(data.get("start_place_id")),
             end_place_id=_optional_str(data.get("end_place_id")),
             duration_minutes=_safe_float(data.get("duration_minutes")) or 0.0,
-            distance_miles=_safe_float(data.get("distance_miles")) or 0.0,
-            avg_speed_mph=_safe_float(data.get("avg_speed_mph")),
+            distance_miles=distance,
+            avg_speed_mph=avg_speed,
             max_speed_mph=_safe_float(data.get("max_speed_mph")),
             max_speed_source=_optional_str(data.get("max_speed_source")),
             movement_type=str(data.get("movement_type") or "unknown"),
             movement_source=str(data.get("movement_source") or "unknown"),
-            recorded_points=int(data.get("recorded_points") or 0),
+            recorded_points=recorded_points,
             data_completeness_percent=_safe_float(data.get("data_completeness_percent")) or 0.0,
             start_address=_optional_str(data.get("start_address")),
             end_address=_optional_str(data.get("end_address")),
-            segments=[
-                TripSegment(
-                    id=str(segment.get("id") or f"segment_{index}"),
-                    coordinates=[
-                        [float(point[0]), float(point[1])]
-                        for point in segment.get("coordinates", [])
-                        if isinstance(point, (list, tuple)) and len(point) >= 2
-                    ],
-                    source="recorded_gps",
+            segments=segments,
+            has_estimated_segments=len(segments) > 1,
+            recorded_distance_miles=recorded_distance,
+            distance_estimated=bool(
+                data.get(
+                    "distance_estimated",
+                    distance > recorded_distance + 0.000001,
                 )
-                for index, segment in enumerate(data.get("segments") or [])
-                if isinstance(segment, dict)
-            ],
-            has_estimated_segments=len(data.get("segments") or []) > 1,
+            ),
+            distance_available=bool(distance_available),
+            route_points=route_points,
+            gap_connections=_clean_connections(data.get("gap_connections")),
+            avg_speed_source=(
+                _optional_str(data.get("avg_speed_source"))
+                or ("distance_duration" if avg_speed is not None else None)
+            ),
             last_seen_at=_parse_datetime(
                 data.get("last_seen_at") or data.get("ended_at") or data.get("started_at")
             ),
@@ -250,8 +302,14 @@ class TripRecord:
             "startPlaceId": self.start_place_id,
             "endPlaceId": self.end_place_id,
             "durationMinutes": round(self.duration_minutes, 1),
-            "distanceMiles": round(self.distance_miles, 2),
+            "distanceMiles": (round(self.distance_miles, 2) if self.distance_available else None),
+            "distanceAvailable": self.distance_available,
+            "distanceEstimated": self.distance_estimated,
+            "recordedDistanceMiles": (
+                round(self.recorded_distance_miles, 2) if self.distance_available else None
+            ),
             "avgSpeedMph": _round_or_none(self.avg_speed_mph, 1),
+            "avgSpeedSource": self.avg_speed_source,
             "maxSpeedMph": _round_or_none(self.max_speed_mph, 1),
             "maxSpeedSource": self.max_speed_source,
             "movementType": self.movement_type,
@@ -261,8 +319,11 @@ class TripRecord:
             "startAddress": self.start_address,
             "endAddress": self.end_address,
             "hasEstimatedSegments": len(self.segments) > 1,
+            "hasGpsGaps": bool(self.gap_connections),
             "lastUpdatedIso": self.last_seen.isoformat(),
             "segments": [segment.to_payload() for segment in self.segments],
+            "routePoints": self.route_points,
+            "gapConnections": self.gap_connections,
         }
 
 
@@ -275,7 +336,7 @@ def detect_trips(
 ) -> list[TripRecord]:
     """Detect trips from ordered or unordered samples using hysteresis."""
     now = _as_utc(now or datetime.now(UTC))
-    valid = _validated_samples(samples, settings)
+    valid = validate_samples(samples, settings).samples
     trips: list[TripRecord] = []
     candidate: list[TripSample] = []
     active: list[TripSample] = []
@@ -360,25 +421,35 @@ def detect_trips(
     return trips
 
 
-def _validated_samples(samples: list[TripSample], settings: TripSettings) -> list[TripSample]:
+def validate_samples(samples: list[TripSample], settings: TripSettings) -> SampleValidation:
+    """Return valid samples and aggregate rejection reasons without coordinates."""
+    report = SampleValidation(raw_count=len(samples))
     ordered = sorted(
         (sample for sample in samples if sample.timestamp is not None),
-        key=lambda sample: sample.timestamp,
+        key=lambda sample: _as_utc(sample.timestamp),
     )
     valid: list[TripSample] = []
     seen_timestamps: set[datetime] = set()
+
+    def reject(reason: str) -> None:
+        report.rejected[reason] = report.rejected.get(reason, 0) + 1
+
     for sample in ordered:
         timestamp = _as_utc(sample.timestamp)
         if timestamp in seen_timestamps:
+            reject("duplicate_timestamp")
             continue
         if not _valid_coordinate(sample.lat, sample.lng):
+            reject("invalid_coordinate")
             continue
         if sample.accuracy_m is not None and sample.accuracy_m > settings.max_accuracy_meters:
+            reject("low_accuracy")
             continue
         if valid:
             previous = valid[-1]
             seconds = (timestamp - previous.timestamp).total_seconds()
             if seconds <= 0:
+                reject("non_increasing_timestamp")
                 continue
             distance = _haversine_miles(previous.lat, previous.lng, sample.lat, sample.lng)
             speed = distance / (seconds / 3600)
@@ -387,11 +458,13 @@ def _validated_samples(samples: list[TripSample], settings: TripSettings) -> lis
                 ((sample.accuracy_m or 0) * 3) * MILES_PER_METER,
             )
             if speed > MAX_REASONABLE_SPEED_MPH and distance > drift_threshold:
+                reject("impossible_speed")
                 continue
-        sample.timestamp = timestamp
-        valid.append(sample)
+        accepted = replace(sample, timestamp=timestamp)
+        valid.append(accepted)
         seen_timestamps.add(timestamp)
-    return valid
+    report.samples = valid
+    return report
 
 
 def _build_trip(
@@ -412,14 +485,23 @@ def _build_trip(
     start_sample = used[0]
     last_sample = used[-1]
     segments = _build_segments(used)
-    distance = sum(_segment_distance(segment.coordinates) for segment in segments)
+    route_points = _route_points(used)
+    recorded_distance, gap_distance, gap_connections = _distance_breakdown(used)
+    distance = recorded_distance + gap_distance
+    distance_available = len(route_points) >= 2
+    distance_estimated = gap_distance > 0.000001
+    if not distance_available and not _has_reported_motion(used, settings):
+        return None
     if distance < settings.min_distance_miles and not _has_reported_motion(used, settings):
         return None
     duration = max(0.0, (last_sample.timestamp - start_sample.timestamp).total_seconds() / 60)
-    avg_speed = distance / (duration / 60) if duration > 0 else None
+    avg_speed = distance / (duration / 60) if distance_available and duration > 0 else None
+    avg_speed_source = None
+    if avg_speed is not None:
+        avg_speed_source = "estimated_gap_distance" if distance_estimated else "recorded_distance"
     max_speed, max_source = _max_speed(used, settings)
-    movement_type, movement_source = _movement_type(used, avg_speed)
-    completeness = _data_completeness(used)
+    movement_type, movement_source = _movement_type(used, avg_speed if distance_available else None)
+    completeness = _data_completeness(used, settings)
     start_label = _sample_label(start_sample)
     end_label = _sample_label(last_sample)
     return TripRecord(
@@ -448,7 +530,13 @@ def _build_trip(
             else None
         ),
         segments=segments,
-        has_estimated_segments=len(segments) > 1,
+        has_estimated_segments=bool(gap_connections),
+        recorded_distance_miles=recorded_distance,
+        distance_estimated=distance_estimated,
+        distance_available=distance_available,
+        route_points=route_points,
+        gap_connections=gap_connections,
+        avg_speed_source=avg_speed_source,
         last_seen_at=last_sample.timestamp,
         created_at=datetime.now(UTC),
     )
@@ -474,6 +562,65 @@ def _build_segments(samples: list[TripSample]) -> list[TripSegment]:
         for index, group in enumerate(groups)
         if len(group) >= 2
     ]
+
+
+def _route_points(samples: list[TripSample]) -> list[list[float]]:
+    points: list[list[float]] = []
+    for sample in samples:
+        coordinate = [sample.lng, sample.lat]
+        if not points or points[-1] != coordinate:
+            points.append(coordinate)
+    return points
+
+
+def _distance_breakdown(
+    samples: list[TripSample],
+) -> tuple[float, float, list[list[list[float]]]]:
+    """Split distance into continuous recorded distance and uncertain gaps."""
+    recorded = 0.0
+    gap_distance = 0.0
+    connections: list[list[list[float]]] = []
+    for index in range(1, len(samples)):
+        previous = samples[index - 1]
+        current = samples[index]
+        distance = _haversine_miles(previous.lat, previous.lng, current.lat, current.lng)
+        gap_minutes = (current.timestamp - previous.timestamp).total_seconds() / 60
+        if gap_minutes <= TRIP_ROUTE_GAP_MINUTES:
+            recorded += distance
+        else:
+            gap_distance += distance
+            connections.append(
+                [
+                    [previous.lng, previous.lat],
+                    [current.lng, current.lat],
+                ]
+            )
+    return recorded, gap_distance, connections
+
+
+def _clean_coordinates(value: Any) -> list[list[float]]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    cleaned: list[list[float]] = []
+    for point in value:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            continue
+        try:
+            cleaned.append([float(point[0]), float(point[1])])
+        except (TypeError, ValueError):
+            continue
+    return cleaned
+
+
+def _clean_connections(value: Any) -> list[list[list[float]]]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    connections: list[list[list[float]]] = []
+    for connection in value:
+        coordinates = _clean_coordinates(connection)
+        if len(coordinates) == 2:
+            connections.append(coordinates)
+    return connections
 
 
 def _segment_distance(coordinates: list[list[float]]) -> float:
@@ -509,15 +656,29 @@ def _movement_type(samples: list[TripSample], avg_speed: float | None) -> tuple[
     if counts:
         movement = max(counts, key=counts.get)
         return movement, "activity_sensor"
-    if avg_speed is None:
-        return "unknown", "unknown"
-    if avg_speed >= 20:
-        return "driving", "estimated_speed"
-    if avg_speed >= 8:
-        return "cycling", "estimated_speed"
-    if avg_speed >= 2:
-        return "walking", "estimated_speed"
-    return "unknown", "estimated_speed"
+
+    native_speeds = [
+        sample.speed_mph
+        for sample in samples
+        if sample.speed_mph is not None and sample.speed_mph >= 1.5
+    ]
+    if len(native_speeds) >= 2:
+        peak = max(native_speeds)
+        if peak >= 20:
+            return "driving", "speed_sensor"
+        if peak >= 8:
+            return "cycling", "speed_sensor"
+        if peak >= 2:
+            return "walking", "speed_sensor"
+
+    if avg_speed is not None and len(samples) >= 3:
+        if avg_speed >= 20:
+            return "driving", "estimated_speed"
+        if avg_speed >= 8:
+            return "cycling", "estimated_speed"
+        if avg_speed >= 2:
+            return "walking", "estimated_speed"
+    return "unknown", "unknown"
 
 
 def _max_speed(
@@ -526,7 +687,9 @@ def _max_speed(
     native = [
         sample.speed_mph
         for sample in samples
-        if sample.speed_mph is not None and sample.speed_source
+        if sample.speed_mph is not None
+        and sample.speed_source
+        and 0 <= sample.speed_mph <= MAX_REASONABLE_SPEED_MPH
     ]
     if native:
         return max(native), "native"
@@ -546,14 +709,19 @@ def _max_speed(
     return None, None
 
 
-def _data_completeness(samples: list[TripSample]) -> float:
+def _data_completeness(samples: list[TripSample], settings: TripSettings) -> float:
+    """Percentage of trip duration covered by intervals within max sample gap.
+
+    This measures temporal sampling coverage, not positional accuracy. A trip
+    with sparse but accepted samples can be complete for its configured gap.
+    """
     total = (samples[-1].timestamp - samples[0].timestamp).total_seconds()
     if total <= 0:
-        return 100.0
+        return 100.0 if len(samples) >= 2 else 0.0
     covered = 0.0
     for index in range(1, len(samples)):
         seconds = (samples[index].timestamp - samples[index - 1].timestamp).total_seconds()
-        if seconds <= TRIP_ROUTE_GAP_MINUTES * 60:
+        if seconds <= settings.max_gap_minutes * 60:
             covered += seconds
     return min(100.0, max(0.0, covered / total * 100))
 
@@ -574,17 +742,16 @@ def _is_stationary(previous: TripSample, current: TripSample, settings: TripSett
 
 
 def _has_reported_motion(samples: list[TripSample], settings: TripSettings) -> bool:
-    for sample in samples:
-        if sample.speed_mph is not None and sample.speed_mph >= 1.5:
-            return True
-        if _activity_to_movement(sample.activity) in (
-            "driving",
-            "walking",
-            "cycling",
-            "running",
-        ):
-            return True
-    return False
+    """Require corroborated motion; one speed sample alone is not enough."""
+    del settings
+    speed_samples = sum(
+        1 for sample in samples if sample.speed_mph is not None and sample.speed_mph >= 1.5
+    )
+    activity_motion = any(
+        _activity_to_movement(sample.activity) in ("driving", "walking", "cycling", "running")
+        for sample in samples
+    )
+    return speed_samples >= 2 or activity_motion
 
 
 def _activity_to_movement(activity: str | None) -> str | None:

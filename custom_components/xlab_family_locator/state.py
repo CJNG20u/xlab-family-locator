@@ -23,6 +23,7 @@ from .const import (
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     CONF_STALE_AFTER_MINUTES,
+    CONF_TRIP_AUTO_LOCATION_REFRESH,
     CONF_TRIP_HISTORY_VISIBILITY,
     CONF_TRIP_RETENTION_DAYS,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
@@ -31,6 +32,7 @@ from .const import (
     DEFAULT_MAP_SOURCE,
     DEFAULT_MAP_TILE_URL,
     DEFAULT_STALE_AFTER_MINUTES,
+    DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
     DEFAULT_TRIP_HISTORY_VISIBILITY,
     DEFAULT_TRIP_RETENTION_DAYS,
     DEFAULT_UNIT_SYSTEM,
@@ -754,6 +756,12 @@ def build_snapshot(
             "allowNonAdminViewers": allow_non_admin,
             "tripRetentionDays": int(
                 options.get(CONF_TRIP_RETENTION_DAYS, DEFAULT_TRIP_RETENTION_DAYS)
+            ),
+            "tripAutoLocationRefresh": bool(
+                options.get(
+                    CONF_TRIP_AUTO_LOCATION_REFRESH,
+                    DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
+                )
             ),
             "tripHistoryVisibility": (
                 str(options.get(CONF_TRIP_HISTORY_VISIBILITY))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,7 +13,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.recorder import get_instance
 
 from .companion import resolve_address_entity
-from .const import TRIP_QUERY_MAX_SAMPLES
+from .const import TRIP_HISTORY_CHUNK_DAYS, TRIP_QUERY_MAX_SAMPLES
 from .models import MemberConfig
 from .state import (
     find_zone,
@@ -35,6 +36,8 @@ class HistoryResult:
     message: str | None = None
     truncated: bool = False
     address_available: bool = False
+    raw_tracker_states: int = 0
+    missing_location_states: int = 0
 
 
 def recorder_is_available(hass: HomeAssistant) -> bool:
@@ -78,7 +81,7 @@ async def async_get_history_samples(
         return HistoryResult(message="The requested history range is empty.")
 
     try:
-        tracker_states = await _query_states(hass, member.tracker_entity_id, start, end)
+        tracker_states, truncated = await _query_states(hass, member.tracker_entity_id, start, end)
     except Exception:
         _LOGGER.warning("Recorder trip history query failed for a mapped tracker")
         return HistoryResult(
@@ -86,10 +89,10 @@ async def async_get_history_samples(
             message="Recorder could not read historical tracker data.",
         )
 
-    activity_states = await _safe_query(hass, member.activity_entity_id, start, end)
-    speed_states = await _safe_query(hass, member.speed_entity_id, start, end)
+    activity_states, _ = await _safe_query(hass, member.activity_entity_id, start, end)
+    speed_states, _ = await _safe_query(hass, member.speed_entity_id, start, end)
     address_entity_id = address_entity_id or resolve_address_entity(hass, member)
-    address_states = await _safe_query(hass, address_entity_id, start, end)
+    address_states, _ = await _safe_query(hass, address_entity_id, start, end)
 
     tracker_points = [
         (state, location)
@@ -104,20 +107,22 @@ async def async_get_history_samples(
                 "reported during this range."
             ),
             address_available=bool(address_states),
+            raw_tracker_states=len(tracker_states),
+            missing_location_states=len(tracker_states),
         )
 
     samples: list[TripSample] = []
     for state, location in tracker_points:
         timestamp = _as_utc(state.last_updated)
-        activity = _last_state_value(activity_states, timestamp, timedelta(minutes=30))
-        speed_sensor = _last_state(speed_states, timestamp, timedelta(minutes=15))
+        activity = _nearest_state_value(activity_states, timestamp, timedelta(minutes=30))
+        speed_sensor = _nearest_state(speed_states, timestamp, timedelta(minutes=5))
         speed_mph = speed_mph_from_sensor(speed_sensor) if speed_sensor else None
         speed_source = "speed_sensor" if speed_mph is not None else None
         if speed_mph is None:
             speed_mph = speed_mph_from_tracker(state)
             if speed_mph is not None:
                 speed_source = "device_tracker"
-        address_state = _last_state(address_states, timestamp, timedelta(hours=24))
+        address_state = _nearest_state(address_states, timestamp, timedelta(hours=2))
         address = _historical_address(address_state, location)
         zone = find_zone(float(location["lat"]), float(location["lng"]), zones)
         samples.append(
@@ -139,12 +144,12 @@ async def async_get_history_samples(
     return HistoryResult(
         samples=samples,
         recorder_available=True,
-        truncated=len(tracker_states) >= TRIP_QUERY_MAX_SAMPLES,
+        truncated=truncated,
         address_available=bool(address_states),
+        raw_tracker_states=len(tracker_states),
+        missing_location_states=len(tracker_states) - len(tracker_points),
         message=(
-            "History was truncated to the maximum supported sample count."
-            if len(tracker_states) >= TRIP_QUERY_MAX_SAMPLES
-            else None
+            "History was truncated to the maximum supported sample count." if truncated else None
         ),
     )
 
@@ -154,20 +159,44 @@ async def _query_states(
     entity_id: str,
     start: datetime,
     end: datetime,
-) -> list[State]:
+) -> tuple[list[State], bool]:
+    """Read all state updates, including attribute-only GPS changes.
+
+    ``state_changes_during_period`` intentionally filters out rows where only
+    attributes changed. Companion device trackers often keep the same
+    home/not_home state while their latitude/longitude attributes move, so that
+    API loses most GPS updates. ``get_significant_states`` with
+    ``significant_changes_only=False`` is the supported all-state API.
+    """
     instance = get_instance(hass)
-    result = await instance.async_add_executor_job(
-        history.state_changes_during_period,
-        hass,
-        start,
-        end,
-        entity_id,
-        False,
-        False,
-        TRIP_QUERY_MAX_SAMPLES,
-        True,
-    )
-    return list(result.get(entity_id, []))
+    states: list[State] = []
+    truncated = False
+    chunk_end = end
+    while chunk_end > start:
+        chunk_start = max(start, chunk_end - timedelta(days=TRIP_HISTORY_CHUNK_DAYS))
+        result = await instance.async_add_executor_job(
+            history.get_significant_states,
+            hass,
+            chunk_start,
+            chunk_end,
+            [entity_id],
+            None,
+            True,
+            False,
+            False,
+            False,
+            False,
+        )
+        states.extend(result.get(entity_id, []))
+        if len(states) >= TRIP_QUERY_MAX_SAMPLES:
+            truncated = True
+            break
+        chunk_end = chunk_start
+    states.sort(key=lambda state: _as_utc(state.last_updated))
+    if len(states) > TRIP_QUERY_MAX_SAMPLES:
+        states = states[-TRIP_QUERY_MAX_SAMPLES:]
+        truncated = True
+    return states, truncated
 
 
 async def _safe_query(
@@ -175,31 +204,38 @@ async def _safe_query(
     entity_id: str | None,
     start: datetime,
     end: datetime,
-) -> list[State]:
+) -> tuple[list[State], bool]:
     if not entity_id:
-        return []
+        return [], False
     try:
         return await _query_states(hass, entity_id, start, end)
     except Exception:
-        return []
+        return [], False
 
 
-def _last_state(states: list[State], timestamp: datetime, tolerance: timedelta) -> State | None:
-    selected: State | None = None
-    for state in states:
-        state_time = _as_utc(state.last_updated)
-        if state_time > timestamp:
-            break
-        selected = state
-    if selected is None:
+def _nearest_state(states: list[State], timestamp: datetime, tolerance: timedelta) -> State | None:
+    """Return the closest historical state in either direction.
+
+    State lists are sorted ascending by the Recorder query. Binary search keeps
+    history assembly efficient for large sample counts.
+    """
+    if not states:
         return None
-    if timestamp - _as_utc(selected.last_updated) > tolerance:
+    index = bisect_left(states, timestamp, key=lambda state: _as_utc(state.last_updated))
+    candidates = states[max(0, index - 1) : index + 1]
+    best = min(
+        candidates,
+        key=lambda state: abs((_as_utc(state.last_updated) - timestamp).total_seconds()),
+    )
+    if abs((_as_utc(best.last_updated) - timestamp).total_seconds()) > tolerance.total_seconds():
         return None
-    return selected
+    return best
 
 
-def _last_state_value(states: list[State], timestamp: datetime, tolerance: timedelta) -> str | None:
-    state = _last_state(states, timestamp, tolerance)
+def _nearest_state_value(
+    states: list[State], timestamp: datetime, tolerance: timedelta
+) -> str | None:
+    state = _nearest_state(states, timestamp, tolerance)
     if state is None or state.state in ("unavailable", "unknown"):
         return None
     return state.state

@@ -105,7 +105,7 @@ describe('xlab-family-locator-panel', () => {
     await vi.waitFor(() => expect(text(panel)).toContain('Ongoing'));
     expect(text(panel)).toContain('Trip History');
     expect(text(panel)).toContain('Demo Depot');
-    expect(text(panel)).toContain('Recorded GPS');
+    expect(text(panel)).toContain('Recorded');
 
     panel.navigate('alerts');
     await panel.updateComplete;
@@ -184,5 +184,19 @@ describe('xlab-family-locator-panel', () => {
     await panel.requestLocationUpdate('demo_member_1');
     expect(panel.requestCooldownRemaining('demo_member_1')).toBeGreaterThan(0);
     expect(text(panel)).toContain('Location update requested');
+  });
+it('shows privacy-safe tracking diagnostics for an enrolled device', async () => {
+    panel = await mount();
+    panel.navigate('settings');
+    await panel.updateComplete;
+    const button = [...panel.shadowRoot!.querySelectorAll('button')].find((item) =>
+      item.textContent?.includes('Check device')
+    );
+    expect(button).toBeTruthy();
+    button!.click();
+    await vi.waitFor(() => expect(text(panel)).toContain('Updates last hour'));
+    expect(text(panel)).toContain('14 accepted');
+    expect(text(panel)).toContain('Recorder');
+    expect(text(panel)).toContain('low accuracy');
   });
 });

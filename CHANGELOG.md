@@ -4,6 +4,52 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - 2026-12-10
+
+### Root cause
+
+Real-world trips showed 15 minutes, four GPS points, zero distance, missing average speed, zero completeness and no route. The primary cause was **not** just sparse Companion updates:
+
+1. Tracker history used `state_changes_during_period`, which excludes attribute-only state updates. Companion `device_tracker` entities commonly keep the same `home`/`not_home` state while latitude/longitude attributes change, so most GPS fixes were never retrieved.
+2. The trip engine built distance only from route segments requiring at least two points inside a five-minute visual gap window. Sparse but valid points were split into singleton groups, then discarded, producing zero distance, zero completeness and no route.
+3. A single reported speed sample could create a trip even when measured displacement was zero, while average speed was rendered as `0` instead of unavailable.
+4. Historical addresses were only searched backwards from a GPS timestamp. Companion Geocoded Location updates that arrived shortly after the tracker fix were ignored, leaving “Recorded location”.
+
+### Fixed
+
+- Tracker history now uses the supported all-state Recorder API (`get_significant_states` with significant-changes-only disabled), so attribute-only latitude/longitude updates are retained.
+- Histories are chunked into bounded seven-day windows, capped at the maximum sample count and executed through the Recorder executor.
+- Sparse GPS points are preserved. Continuous recorded distance is separated from uncertain distance across GPS gaps; estimated totals are labelled partial instead of being reported as recorded roads.
+- Route points are retained independently of solid segments, so individual GPS points remain visible when a continuous line cannot be drawn.
+- GPS gap bridges are emitted explicitly and rendered as dashed connections.
+- Sample coverage now measures intervals within the configured maximum sample gap, not the narrower visual route-gap threshold.
+- Distance and average speed become unavailable when fewer than two distinct points exist. A zero-distance trip is no longer created by one speed sample.
+- Movement classification requires corroborating speed samples or activity; a single speed value never classifies a trip as driving.
+- Historical geocoded addresses are matched in either direction around each GPS timestamp, with location-proximity validation. Current addresses are still never substituted for past trips.
+- Map shows recorded segments, individual GPS points, dashed gap bridges and start/end markers; start/end fitting uses the full route point set.
+- Map legend moved clear of provider attribution and now documents GPS points.
+- Trip cards show **Distance unavailable**, **Speed unavailable**, **Insufficient GPS data** and **Partial route** instead of misleading zeros.
+
+### Security
+
+- An explicit per-member history user restriction now always overrides general viewer history visibility.
+- History authorization is re-checked after every asynchronous Recorder query and after cache retrieval before results are returned.
+- All-member history results are re-checked after the full query loop.
+- History cache entries are isolated by authorization context and invalidated on member, sharing, options or purge changes.
+- Diagnostics are administrator-only and contain no coordinates, addresses or raw history.
+
+### Added
+
+- Admin-only `members/diagnostics` WebSocket command and Settings diagnostics UI showing last GPS update, accuracy, accepted/raw updates in the last hour, average interval, sensor availability, Recorder availability, accepted/rejected counts and rejection reasons.
+- Optional active-trip native location refresh, off by default, using the existing Companion request channel at most every 15 minutes and within the existing 5/hour limit.
+- English and Spanish option label for active-trip refresh.
+- Android high-accuracy/background guidance and iOS background-location limitations in the documentation.
+
+### Tests
+
+- Backend: 93 tests, including sparse four-point trips, all-state Recorder retrieval, partial distance, unavailable distance/speed, coverage, historical address timing, attribute-only tracker updates, explicit permission precedence, query-time revocation, cache isolation, diagnostics privacy and existing discovery/map behavior.
+- Frontend: 30 tests, including diagnostics rendering, WS diagnostics commands, trip history with new statistics, map route points and single attribution.
+
 ## [0.2.2] - 2026-12-10
 
 ### Fixed

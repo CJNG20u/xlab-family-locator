@@ -8,16 +8,18 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from .companion import resolve_address_entity
 from .const import TRIP_QUERY_DEFAULT_LIMIT, TRIP_QUERY_MAX_DAYS, TRIP_QUERY_MAX_LIMIT
 from .history import HistoryResult, async_get_history_samples, recorder_is_available
 from .models import MemberConfig
-from .state import zone_payloads
+from .state import get_location, speed_mph_from_tracker, zone_payloads
 from .trip_store import TripStore
 from .trips import (
     TripRecord,
     TripSample,
     TripSettings,
     detect_trips,
+    validate_samples,
 )
 
 _LIVE_WINDOW_HOURS = 6
@@ -46,6 +48,10 @@ class TripManager:
     def apply_settings(self, settings: TripSettings) -> None:
         self.store.purge_older_than(settings.retention_days)
         self.store.async_delay_save()
+        self.invalidate_cache()
+
+    def invalidate_cache(self) -> None:
+        """Drop authorization- and permission-dependent query results."""
         self._cache.clear()
 
     def snapshot_payload(self) -> list[dict[str, Any]]:
@@ -118,8 +124,14 @@ class TripManager:
         start: datetime,
         end: datetime,
         settings: TripSettings,
+        *,
+        auth_scope: str = "system",
     ) -> HistoryQuery:
-        """Query a bounded range and merge detected trips into the trip store."""
+        """Query a bounded range and merge detected trips into the trip store.
+
+        Cached results are isolated by authorization scope so a query result
+        produced for one user or permission state is never served to another.
+        """
         now = datetime.now(UTC)
         retention_start = now - timedelta(days=settings.retention_days)
         try:
@@ -140,7 +152,7 @@ class TripManager:
                 message="The requested history range is before this member's enrollment.",
             )
 
-        cache_key = (member.id, start.isoformat(), end.isoformat())
+        cache_key = (member.id, start.isoformat(), end.isoformat(), auth_scope)
         cached = self._cache.get(cache_key)
         if cached and time.monotonic() - cached[0] < _CACHE_TTL_SECONDS:
             return cached[1]
@@ -200,8 +212,63 @@ class TripManager:
         removed = self.store.remove_member(member_id)
         if removed:
             self.store.async_delay_save()
-            self._cache.clear()
+            self.invalidate_cache()
         return removed
+
+    async def async_member_diagnostics(
+        self, member: MemberConfig, settings: TripSettings
+    ) -> dict[str, Any]:
+        """Return privacy-safe tracking diagnostics for one enrolled device."""
+        now = datetime.now(UTC)
+        start = now - timedelta(hours=1)
+        history = await async_get_history_samples(
+            self.hass,
+            member,
+            start,
+            now,
+            zones=zone_payloads(self.hass),
+            settings=settings,
+        )
+        validation = validate_samples(history.samples, settings)
+        accepted = validation.samples
+        intervals = [
+            (accepted[index].timestamp - accepted[index - 1].timestamp).total_seconds()
+            for index in range(1, len(accepted))
+        ]
+        tracker_state = self.hass.states.get(member.tracker_entity_id)
+        location = get_location(tracker_state)
+        speed_available = bool(member.speed_entity_id) or (
+            tracker_state is not None and speed_mph_from_tracker(tracker_state) is not None
+        )
+        activity_available = bool(
+            member.activity_entity_id
+            and self.hass.states.get(member.activity_entity_id) is not None
+        )
+        address_entity = resolve_address_entity(self.hass, member)
+        address_available = bool(
+            address_entity and self.hass.states.get(address_entity) is not None
+        )
+        rejection_reasons = dict(validation.rejected)
+        return {
+            "memberId": member.id,
+            "recorderAvailable": history.recorder_available,
+            "lastGpsUpdateIso": history.samples[-1].timestamp.isoformat()
+            if history.samples
+            else None,
+            "accuracyMeters": None if location is None else location["accuracyMeters"],
+            "gpsUpdatesLastHour": len(accepted),
+            "rawGpsUpdatesLastHour": validation.raw_count,
+            "averageIntervalSeconds": round(sum(intervals) / len(intervals), 1)
+            if intervals
+            else None,
+            "nativeSpeedAvailable": speed_available,
+            "activityAvailable": activity_available,
+            "geocodedLocationAvailable": address_available,
+            "acceptedSamples": len(accepted),
+            "rejectedSamples": validation.rejected_count,
+            "rejectionReasons": rejection_reasons,
+            "message": history.message,
+        }
 
 
 class HistoryQuery:
@@ -234,7 +301,11 @@ class HistoryQuery:
         return {
             "trips": [trip.to_payload() for trip in page],
             "total": len(self.trips),
-            "totalDistanceMiles": round(sum(trip.distance_miles for trip in self.trips), 2),
+            "totalDistanceMiles": round(
+                sum(trip.distance_miles for trip in self.trips if trip.distance_available),
+                2,
+            ),
+            "totalDistanceAvailable": any(trip.distance_available for trip in self.trips),
             "totalDurationMinutes": round(sum(trip.duration_minutes for trip in self.trips), 1),
             "offset": max(0, offset),
             "limit": min(max(1, limit), TRIP_QUERY_MAX_LIMIT),
