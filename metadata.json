@@ -1,0 +1,6 @@
+{
+  "name": "xLab Family Locator",
+  "description": "Privacy-first, self-hosted family location tracking custom panel for Home Assistant (HACS).",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
