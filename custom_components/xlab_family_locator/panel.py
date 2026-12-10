@@ -40,7 +40,7 @@ async def async_register_static_path(hass: HomeAssistant) -> None:
             StaticPathConfig(
                 PANEL_STATIC_URL,
                 str(_FRONTEND_DIR),
-                cache_headers=True,
+                cache_headers=False,
             )
         ]
     )
