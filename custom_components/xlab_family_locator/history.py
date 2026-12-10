@@ -114,7 +114,8 @@ async def async_get_history_samples(
     samples: list[TripSample] = []
     for state, location in tracker_points:
         timestamp = _as_utc(state.last_updated)
-        activity = _nearest_state_value(activity_states, timestamp, timedelta(minutes=30))
+        activity_state = _nearest_state(activity_states, timestamp, timedelta(minutes=30))
+        activity, activity_confidence, activity_age = _activity_details(activity_state, timestamp)
         speed_sensor = _nearest_state(speed_states, timestamp, timedelta(minutes=5))
         speed_mph = speed_mph_from_sensor(speed_sensor) if speed_sensor else None
         speed_source = "speed_sensor" if speed_mph is not None else None
@@ -134,6 +135,8 @@ async def async_get_history_samples(
                 speed_mph=speed_mph,
                 speed_source=speed_source,
                 activity=activity,
+                activity_confidence=activity_confidence,
+                activity_age_seconds=activity_age,
                 zone_id=None if zone is None else zone["id"],
                 zone_name=None if zone is None else zone["name"],
                 address_label=None if address is None else address.get("label"),
@@ -239,6 +242,34 @@ def _nearest_state_value(
     if state is None or state.state in ("unavailable", "unknown"):
         return None
     return state.state
+
+
+def _activity_details(
+    state: State | None, timestamp: datetime
+) -> tuple[str | None, float | None, float | None]:
+    """Return activity value, optional confidence and age in seconds."""
+    if state is None or state.state in ("unavailable", "unknown"):
+        return None, None, None
+    age = abs((_as_utc(state.last_updated) - timestamp).total_seconds())
+    confidence: float | None = None
+    raw_confidence = state.attributes.get("confidence") or state.attributes.get(
+        "activity_confidence"
+    )
+    if raw_confidence is not None:
+        normalized = str(raw_confidence).strip().lower()
+        if normalized in ("high", "100"):
+            confidence = 1.0
+        elif normalized in ("medium", "med", "50"):
+            confidence = 0.7
+        elif normalized in ("low", "0"):
+            confidence = 0.4
+        else:
+            try:
+                number = float(normalized)
+                confidence = number / 100 if number > 1 else number
+            except ValueError:
+                confidence = None
+    return state.state, confidence, age
 
 
 def _historical_address(state: State | None, location: dict[str, Any]) -> dict[str, Any] | None:

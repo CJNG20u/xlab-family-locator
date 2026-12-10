@@ -352,3 +352,115 @@ def test_low_accuracy_sample_is_rejected_and_reported() -> None:
     trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
     assert trips
     assert trips[0].recorded_points == 7
+
+
+def sparse_trip_samples(
+    *,
+    activity: str | None,
+    speed_at_last: float | None = 38,
+    activity_confidence: float | None = None,
+) -> list[TripSample]:
+    return [
+        TripSample(
+            timestamp=START + timedelta(minutes=minutes),
+            lat=45.5,
+            lng=-122.6 + lng,
+            accuracy_m=20,
+            speed_mph=speed_at_last if index == 3 else None,
+            speed_source="device_tracker" if index == 3 and speed_at_last else None,
+            activity=activity,
+            activity_confidence=activity_confidence,
+        )
+        for index, (minutes, lng) in enumerate(
+            zip([0, 4, 9, 15], [0.0, 0.01, 0.02, 0.03], strict=True)
+        )
+    ]
+
+
+def test_slow_traffic_car_uses_automotive_activity() -> None:
+    samples = [
+        TripSample(
+            timestamp=START + timedelta(minutes=index),
+            lat=45.5,
+            lng=-122.6 + 0.001 * index,
+            accuracy_m=15,
+            speed_mph=7,
+            speed_source="device_tracker",
+            activity="automotive",
+        )
+        for index in range(8)
+    ]
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "driving"
+    assert trips[0].movement_source == "activity_sensor"
+
+
+def test_sparse_car_without_activity_is_estimated_driving_not_cycling() -> None:
+    samples = sparse_trip_samples(activity=None, speed_at_last=38)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "driving"
+    assert trips[0].movement_source == "estimated_speed"
+    assert trips[0].route_confidence == "low"
+    assert trips[0].sparse_gps is True
+
+
+def test_conflicting_cycling_activity_and_high_speed_prefers_car_profile() -> None:
+    samples = sparse_trip_samples(activity="on_bicycle", speed_at_last=38)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "driving"
+    assert trips[0].movement_source == "speed_activity_conflict"
+
+
+def test_cycling_activity_without_car_speed_remains_cycling() -> None:
+    samples = sparse_trip_samples(activity="on_bicycle", speed_at_last=15)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "cycling"
+    assert trips[0].movement_source == "activity_sensor"
+
+
+def test_missing_activity_and_moderate_speed_is_unknown_not_cycling() -> None:
+    samples = sparse_trip_samples(activity=None, speed_at_last=15)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "unknown"
+    assert trips[0].movement_source == "estimated_speed"
+
+
+def test_low_confidence_walking_activity_yields_to_car_speed_profile() -> None:
+    samples = sparse_trip_samples(activity="walking", speed_at_last=38, activity_confidence=0.2)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "driving"
+    # Low-confidence activity is ignored in favour of the corroborated speed profile.
+    assert trips[0].movement_source == "estimated_speed"
+
+
+def test_route_confidence_high_needs_dense_samples() -> None:
+    dense = moving_samples(count=12, minutes=1, speed=25)
+    trips = detect_trips("member_1", dense, settings(), now=dense[-1].timestamp)
+    assert trips
+    assert trips[0].route_confidence == "high"
+    assert trips[0].sparse_gps is False
+
+
+def test_very_slow_conflicting_trip_is_unknown_not_cycling() -> None:
+    samples = [
+        TripSample(
+            timestamp=START + timedelta(minutes=index * 4),
+            lat=45.5,
+            lng=-122.6 + 0.0015 * index,
+            accuracy_m=20,
+            speed_mph=38 if index == 3 else None,
+            speed_source="device_tracker" if index == 3 else None,
+            activity="on_bicycle",
+        )
+        for index in range(4)
+    ]
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "unknown"
+    assert trips[0].movement_source == "conflicting_evidence"

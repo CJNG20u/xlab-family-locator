@@ -214,7 +214,8 @@ These are release blockers, not suggestions.
 - Sample coverage measures the share of trip duration covered by intervals within the configured maximum sample gap. Route-gap segmentation is a separate visual threshold.
 - Recorded route gaps split segments. A dashed bridge may show the gap, but it must never be counted as recorded distance, speed or a recorded path.
 - Historical start/end labels use historical zone or historical Geocoded Location states only. Match addresses in either direction around each GPS timestamp within a bounded tolerance and validate location proximity. Never apply the current address to a past trip.
-- Trip movement classification may use activity first, then labelled GPS-speed estimation. Live activity badges remain sensor-only.
+- Trip movement classification prioritizes fresh, confident native activity. Automotive activity means driving even in slow traffic. Conflict between cycling/walking activity and a sustained car-like speed profile must resolve to estimated driving or unknown, never confident cycling. A single speed sample alone must not classify driving. Moderate speed with no reliable activity stays unknown rather than defaulting to cycling.
+- Temporal coverage, sampling density and route confidence are distinct. Four points over fifteen minutes may be 100% temporally covered but must still be marked sparse with low route confidence. Distances across sparse gaps are estimates.
 - Historical GPS sample validation must reject invalid coordinates, impossible speeds, inaccurate fixes and oversized gaps.
 - Recorder unavailability, exclusions, purge and truncation must be reported honestly; never fabricate missing history.
 - Deleting integration records must not claim to purge Recorder.
@@ -238,7 +239,8 @@ These are release blockers, not suggestions.
 - On map style/tile failure, show a clear error with Retry and an administrator action to switch to Offline AMOLED. Never leave a silent broken map.
 - Respect provider attribution and tile usage policies.
 - Do not send coordinates to routing or geocoding services in v0.2.x.
-- Historical trip routes must use the same map component, never fictional geometry, and must show recorded segments, individual GPS points and labelled GPS gaps separately.
+- Historical trip routes must use the same map component, never fictional geometry, and must show recorded segments, individual GPS points and labelled GPS gaps separately. Selecting or expanding a trip must send that route to the map and refit bounds.
+- Route legends must not overlay MapLibre/provider attribution. Render the legend outside the map overlay while keeping all required credits visible.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
 - Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
 
@@ -321,7 +323,9 @@ Every release candidate must pass:
 - Recorder history adapter availability, historical address handling and bounded ranges.
 - Trip store merge, retention, purge and reload recovery.
 - Per-member trip-history authorization, explicit-restriction precedence, viewer revocation, query-time revocation, cache isolation and admin purge restrictions.
-- All-state Recorder retrieval, sparse four-point trips, partial distance, unavailable distance/speed, sample coverage and historical address matching.
+- All-state Recorder retrieval, sparse four-point trips, partial distance, unavailable distance/speed, sample coverage, route confidence and historical address matching.
+- Slow-traffic driving, missing activity, conflicting activity/speed, cycling/driving differentiation and route-confidence thresholds.
+- Historical trip selection propagates the selected route to the map and refits bounds.
 - Privacy-safe diagnostics contain no coordinates or addresses.
 - HA unit-system default resolution.
 - Geocoded address label handling.
@@ -377,7 +381,7 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ## 12. Version 0.2.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling and privacy-safe tracking diagnostics.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling, privacy-safe tracking diagnostics, evidence-weighted movement classification and route-confidence reporting.
 
 **Explicitly not implemented:** routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, continuous GPS recording, Recorder purge, per-screen viewer permissions, OwnTracks, offline recovery.
 
@@ -386,6 +390,11 @@ Do not expand beyond v0.2.x in this release line. Do not simulate unfinished fea
 ---
 
 ## 13. Roadmap
+
+### v0.2.4 — implemented
+- Evidence-weighted movement classification with slow-traffic and conflict handling.
+- Route confidence, sampling density and sparse-GPS warnings.
+- Historical trip selection fitting and non-overlapping route legend.
 
 ### v0.2.3 — implemented
 - All-state Recorder retrieval for attribute-only GPS updates.

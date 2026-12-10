@@ -199,4 +199,18 @@ it('shows privacy-safe tracking diagnostics for an enrolled device', async () =>
     expect(text(panel)).toContain('Recorder');
     expect(text(panel)).toContain('low accuracy');
   });
+
+  it('selects a historical trip and sends its route to the map', async () => {
+    panel = await mount();
+    panel.navigate('trips');
+    await vi.waitFor(() => expect(text(panel)).toContain('Demo Office'));
+    const map = panel.shadowRoot!.querySelector('xlab-locator-map') as HTMLElement & {
+      trips: Array<{ id: string }>;
+    };
+    const before = panel.tripsFocusNonce;
+    panel.selectTrip('trip_demo_completed');
+    await panel.updateComplete;
+    expect(map.trips[0]?.id).toBe('trip_demo_completed');
+    expect(panel.tripsFocusNonce).toBeGreaterThan(before);
+  });
 });

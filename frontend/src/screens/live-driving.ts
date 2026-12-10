@@ -255,11 +255,17 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
                 ${activeTrip.distanceEstimated
                   ? html`<span aria-hidden="true">·</span><span class="text-amber-300">Partial route</span>`
                   : nothing}
+                ${activeTrip.sparseGps
+                  ? html`<span aria-hidden="true">·</span><span class="text-amber-300">Sparse GPS</span>`
+                  : nothing}
                 <span aria-hidden="true">·</span>
                 <span>Updated ${formatRelativeTime(activeTrip.lastUpdatedIso)}</span>
               </div>
               ${(activeTrip.hasEstimatedSegments || activeTrip.hasGpsGaps)
                 ? html`<div class="mt-1 text-[11px] text-amber-300">Route includes a recorded GPS gap shown as a dashed line.</div>`
+                : nothing}
+              ${activeTrip.sparseGps
+                ? html`<div class="mt-1 text-[11px] text-amber-200">Sparse GPS: route confidence is ${activeTrip.routeConfidence}; distance between recorded points is estimated.</div>`
                 : nothing}
             </div>`
           : nothing}

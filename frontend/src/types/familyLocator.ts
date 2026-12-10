@@ -158,9 +158,20 @@ export interface TripRecord {
   hasEstimatedSegments: boolean;
   hasGpsGaps: boolean;
   movementType: TripMovementType;
-  movementSource: 'activity_sensor' | 'speed_sensor' | 'estimated_speed' | 'unknown';
+  movementSource:
+    | 'activity_sensor'
+    | 'speed_sensor'
+    | 'estimated_speed'
+    | 'speed_activity_conflict'
+    | 'conflicting_evidence'
+    | 'unknown';
   recordedPoints: number;
   dataCompletenessPercent: number;
+  averageSampleIntervalSeconds: number | null;
+  samplingDensityPerMinute: number | null;
+  routeConfidence: 'high' | 'medium' | 'low' | 'unavailable';
+  routeConfidencePercent: number;
+  sparseGps: boolean;
   startAddress: string | null;
   endAddress: string | null;
   lastUpdatedIso: string;

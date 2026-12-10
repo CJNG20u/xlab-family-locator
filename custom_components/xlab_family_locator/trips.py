@@ -110,6 +110,8 @@ class TripSample:
     speed_mph: float | None = None
     speed_source: str | None = None
     activity: str | None = None
+    activity_confidence: float | None = None
+    activity_age_seconds: float | None = None
     zone_id: str | None = None
     zone_name: str | None = None
     address_label: str | None = None
@@ -177,6 +179,11 @@ class TripRecord:
     route_points: list[list[float]] = field(default_factory=list)
     gap_connections: list[list[list[float]]] = field(default_factory=list)
     avg_speed_source: str | None = None
+    average_sample_interval_seconds: float | None = None
+    sampling_density_per_minute: float | None = None
+    route_confidence: str = "unavailable"
+    route_confidence_percent: int = 0
+    sparse_gps: bool = False
     last_seen_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -214,6 +221,11 @@ class TripRecord:
             "route_points": self.route_points,
             "gap_connections": self.gap_connections,
             "avg_speed_source": self.avg_speed_source,
+            "average_sample_interval_seconds": self.average_sample_interval_seconds,
+            "sampling_density_per_minute": self.sampling_density_per_minute,
+            "route_confidence": self.route_confidence,
+            "route_confidence_percent": self.route_confidence_percent,
+            "sparse_gps": self.sparse_gps,
             "last_seen_at": self.last_seen.isoformat(),
             "created_at": self.created_at.isoformat(),
         }
@@ -245,6 +257,21 @@ class TripRecord:
         if recorded_distance is None:
             recorded_distance = sum(_segment_distance(segment.coordinates) for segment in segments)
         avg_speed = _safe_float(data.get("avg_speed_mph"))
+        route_confidence = str(data.get("route_confidence") or "")
+        if route_confidence not in ("high", "medium", "low", "unavailable"):
+            route_confidence = (
+                "medium"
+                if recorded_points >= 5 and len(route_points) >= 2
+                else "low"
+                if len(route_points) >= 2
+                else "unavailable"
+            )
+        sparse_gps = data.get("sparse_gps")
+        if sparse_gps is None:
+            sparse_gps = route_confidence in ("low", "unavailable")
+        confidence_percent = int(data.get("route_confidence_percent") or 0)
+        if confidence_percent == 0:
+            confidence_percent = {"high": 90, "medium": 65, "low": 35}.get(route_confidence, 0)
         return cls(
             id=str(data["id"]),
             member_id=str(data["member_id"]),
@@ -282,6 +309,13 @@ class TripRecord:
                 _optional_str(data.get("avg_speed_source"))
                 or ("distance_duration" if avg_speed is not None else None)
             ),
+            average_sample_interval_seconds=_safe_float(
+                data.get("average_sample_interval_seconds")
+            ),
+            sampling_density_per_minute=_safe_float(data.get("sampling_density_per_minute")),
+            route_confidence=route_confidence,
+            route_confidence_percent=confidence_percent,
+            sparse_gps=bool(sparse_gps),
             last_seen_at=_parse_datetime(
                 data.get("last_seen_at") or data.get("ended_at") or data.get("started_at")
             ),
@@ -310,6 +344,11 @@ class TripRecord:
             ),
             "avgSpeedMph": _round_or_none(self.avg_speed_mph, 1),
             "avgSpeedSource": self.avg_speed_source,
+            "averageSampleIntervalSeconds": _round_or_none(self.average_sample_interval_seconds, 1),
+            "samplingDensityPerMinute": _round_or_none(self.sampling_density_per_minute, 2),
+            "routeConfidence": self.route_confidence,
+            "routeConfidencePercent": self.route_confidence_percent,
+            "sparseGps": self.sparse_gps,
             "maxSpeedMph": _round_or_none(self.max_speed_mph, 1),
             "maxSpeedSource": self.max_speed_source,
             "movementType": self.movement_type,
@@ -502,6 +541,7 @@ def _build_trip(
     max_speed, max_source = _max_speed(used, settings)
     movement_type, movement_source = _movement_type(used, avg_speed if distance_available else None)
     completeness = _data_completeness(used, settings)
+    quality = _route_quality(used, settings, completeness, gap_connections)
     start_label = _sample_label(start_sample)
     end_label = _sample_label(last_sample)
     return TripRecord(
@@ -537,6 +577,11 @@ def _build_trip(
         route_points=route_points,
         gap_connections=gap_connections,
         avg_speed_source=avg_speed_source,
+        average_sample_interval_seconds=quality["average_interval_seconds"],
+        sampling_density_per_minute=quality["sampling_density_per_minute"],
+        route_confidence=quality["route_confidence"],
+        route_confidence_percent=quality["route_confidence_percent"],
+        sparse_gps=quality["sparse_gps"],
         last_seen_at=last_sample.timestamp,
         created_at=datetime.now(UTC),
     )
@@ -648,37 +693,79 @@ def _distance_for_samples(samples: list[TripSample]) -> float:
 
 
 def _movement_type(samples: list[TripSample], avg_speed: float | None) -> tuple[str, str]:
-    counts: dict[str, int] = {}
+    """Classify movement using activity first, then corroborated speed."""
+    weighted: dict[str, float] = {}
     for sample in samples:
         movement = _activity_to_movement(sample.activity)
         if movement:
-            counts[movement] = counts.get(movement, 0) + 1
-    if counts:
-        movement = max(counts, key=counts.get)
-        return movement, "activity_sensor"
+            weighted[movement] = weighted.get(movement, 0.0) + _activity_weight(sample)
 
     native_speeds = [
         sample.speed_mph
         for sample in samples
         if sample.speed_mph is not None and sample.speed_mph >= 1.5
     ]
-    if len(native_speeds) >= 2:
-        peak = max(native_speeds)
-        if peak >= 20:
-            return "driving", "speed_sensor"
-        if peak >= 8:
-            return "cycling", "speed_sensor"
-        if peak >= 2:
-            return "walking", "speed_sensor"
+    peak_native = max(native_speeds) if native_speeds else None
+    strong_car_speed = bool(
+        (len(native_speeds) >= 2 and peak_native is not None and peak_native >= 25)
+        or (
+            avg_speed is not None
+            and avg_speed >= 5
+            and peak_native is not None
+            and peak_native >= 30
+        )
+    )
 
+    activity_movement = (
+        max(weighted, key=weighted.get) if weighted and max(weighted.values()) >= 1 else None
+    )
+    if activity_movement is not None:
+        if activity_movement == "driving":
+            return "driving", "activity_sensor"
+        if strong_car_speed and activity_movement in ("cycling", "walking", "running"):
+            # Slow traffic plus a high native speed is a car-like profile. Do
+            # not label it cycling merely because one activity sample disagrees.
+            return "driving", "speed_activity_conflict"
+        if activity_movement == "stationary":
+            if strong_car_speed:
+                return "driving", "speed_activity_conflict"
+            if avg_speed is not None and avg_speed >= 2:
+                return "unknown", "conflicting_evidence"
+            return "stationary", "activity_sensor"
+        if peak_native is not None and peak_native >= 30:
+            return "unknown", "conflicting_evidence"
+        return activity_movement, "activity_sensor"
+
+    if strong_car_speed:
+        return "driving", "estimated_speed"
     if avg_speed is not None and len(samples) >= 3:
         if avg_speed >= 20:
             return "driving", "estimated_speed"
-        if avg_speed >= 8:
-            return "cycling", "estimated_speed"
-        if avg_speed >= 2:
+        if avg_speed >= 3:
+            # Without activity or a high-speed sample, slow movement could be a
+            # bicycle, a car in traffic or walking. Do not guess cycling.
+            return "unknown", "estimated_speed"
+        if avg_speed >= 1.2:
             return "walking", "estimated_speed"
     return "unknown", "unknown"
+
+
+def _activity_weight(sample: TripSample) -> float:
+    """Weight activity evidence by reported confidence and staleness."""
+    confidence = sample.activity_confidence
+    if confidence is None:
+        confidence = 1.0
+    confidence = min(1.0, max(0.1, confidence))
+    age = sample.activity_age_seconds
+    if age is None or age <= 120:
+        recency = 1.0
+    elif age <= 600:
+        recency = 0.8
+    elif age <= 1800:
+        recency = 0.5
+    else:
+        recency = 0.25
+    return confidence * recency
 
 
 def _max_speed(
@@ -724,6 +811,73 @@ def _data_completeness(samples: list[TripSample], settings: TripSettings) -> flo
         if seconds <= settings.max_gap_minutes * 60:
             covered += seconds
     return min(100.0, max(0.0, covered / total * 100))
+
+
+def _route_quality(
+    samples: list[TripSample],
+    settings: TripSettings,
+    completeness: float,
+    gap_connections: list[list[list[float]]],
+) -> dict[str, Any]:
+    """Summarize temporal coverage, sample density and route confidence."""
+    count = len(samples)
+    duration_seconds = max(
+        0.0,
+        (samples[-1].timestamp - samples[0].timestamp).total_seconds(),
+    )
+    interval = duration_seconds / (count - 1) if count > 1 else None
+    density = count / (duration_seconds / 60) if duration_seconds > 0 else None
+    gaps = len(gap_connections)
+    score = 0
+    if completeness >= 90:
+        score += 40
+    elif completeness >= 60:
+        score += 25
+    elif completeness > 0:
+        score += 10
+    if interval is not None:
+        if interval <= 120:
+            score += 30
+        elif interval <= 300:
+            score += 20
+        elif interval <= 600:
+            score += 10
+    if count >= 10:
+        score += 20
+    elif count >= 6:
+        score += 12
+    elif count >= 4:
+        score += 5
+    if gaps == 0:
+        score += 10
+    elif gaps <= 2:
+        score += 5
+    score = min(100, score)
+
+    if count < 2:
+        confidence = "unavailable"
+        score = 0
+    elif (
+        count >= 8 and interval is not None and interval <= 180 and completeness >= 90 and gaps == 0
+    ):
+        confidence = "high"
+    elif (
+        count >= 5 and interval is not None and interval <= 300 and completeness >= 75 and gaps <= 2
+    ):
+        confidence = "medium"
+    else:
+        confidence = "low"
+
+    sparse = confidence in ("low", "unavailable") or (
+        interval is not None and interval > settings.max_gap_minutes * 60 / 2
+    )
+    return {
+        "average_interval_seconds": interval,
+        "sampling_density_per_minute": density,
+        "route_confidence": confidence,
+        "route_confidence_percent": score,
+        "sparse_gps": sparse,
+    }
 
 
 def _sample_label(sample: TripSample) -> str:

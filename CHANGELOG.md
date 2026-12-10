@@ -4,6 +4,34 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] - 2026-12-10
+
+### Root cause
+
+A confirmed car trip was labelled cycling because movement classification checked activity values first and immediately returned the dominant activity. The activity sensor reported cycling (a known slow-traffic misclassification), and the classifier never considered the conflicting native speed evidence. Average speed also looked bicycle-like in traffic, and one 38 mph peak alone was not used safely.
+
+Separately, “100% completeness” was temporal coverage only: four points over fifteen minutes can cover the elapsed interval while still being far too sparse to describe the route accurately. The legend also lived inside the map overlay, where it could collide with provider attribution on narrow screens.
+
+### Fixed
+
+- Movement classification is now evidence-weighted:
+  - Fresh, confident automotive activity is driving, including slow traffic.
+  - Cycling/walking activity that conflicts with a sustained car-like native speed profile becomes **Estimated driving**, not cycling.
+  - Low-confidence or stale activity is down-weighted.
+  - Moderate speed without reliable activity stays **Unknown** instead of defaulting to cycling.
+  - A single maximum speed value cannot classify driving on its own.
+- Added conflict sources (`speed_activity_conflict`, `conflicting_evidence`) and UI wording so estimated driving is explicit rather than presented as a measured activity label.
+- Added temporal coverage, average sample interval, sampling density, route confidence percentage, route confidence level and sparse-GPS flags.
+- Four points over fifteen minutes now produce a **Sparse GPS** warning and low route confidence even at 100% temporal coverage.
+- Trip cards display route confidence and explain that distance/movement between sparse points is estimated.
+- Verified historical trip selection sends the selected route to the map and refits bounds. Active snapshot trips are merged into the open history list for ongoing updates.
+- Moved the route legend out of the map overlay into the trip panel, separating it from MapLibre/provider attribution on mobile.
+
+### Tests
+
+- Backend: 101 tests, including slow-traffic car activity, sparse car trips without activity, conflicting cycling activity versus 38 mph speed, cycling/driving differentiation, missing activity, low-confidence activity, route-confidence thresholds and sparse warnings.
+- Frontend: 31 tests, including historical trip selection, map route rendering, sparse route points/gaps and diagnostics.
+
 ## [0.2.3] - 2026-12-10
 
 ### Root cause

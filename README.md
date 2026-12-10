@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.2.3.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics and optional active-trip refresh** are functional. Smart alerts, geofencing, saved-place editing, routing/ETA and SOS remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.2.4.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics and optional active-trip refresh** are functional. Smart alerts, geofencing, saved-place editing, routing/ETA and SOS remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.2.3
+## What works in v0.2.4
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -45,7 +45,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Mobile bottom navigation / safe areas | ✅ | Android & iOS Companion WebViews |
 | Map source consent | ✅ | External/self-hosted tile requests require explicit opt-in; offline AMOLED is default |
 | Local map source / optional external tiles | ✅ | Offline AMOLED by default; OpenFreeMap or local raster tiles supported |
-| Trip detection and statistics | ✅ | Recorder-based; distance, duration, average/max speed, sample coverage |
+| Trip detection and statistics | ✅ | Recorder-based; distance, duration, average/max speed, temporal coverage, sampling density and route confidence |
 | Historical recorded routes | ✅ | Real recorded GPS points and segments; Recorder gaps are disconnected, bridged with a labelled dashed line, and individual points remain visible |
 | Live driving route and active trip | ✅ | Active trip distance, duration and recorded route on the map |
 | Trip history permissions | ✅ | Administrators by default; optional per-member viewer sharing and optional single-user restriction |
@@ -232,6 +232,8 @@ Trip Intelligence reads history through Home Assistant's supported Recorder hist
 - Sparse samples are preserved. Distance is split into continuous recorded distance and uncertain distance across GPS gaps. Estimated distance is shown with a tilde and a **Partial route** label; it is never presented as a road route.
 - Trips with fewer than two distinct points show **Distance unavailable** instead of a misleading zero.
 - Sample coverage is the percentage of trip duration covered by intervals within the configured maximum sample gap. It measures temporal sampling, not positional accuracy. The separate GPS-gap threshold controls where the route line becomes dashed.
+- Sampling density and route confidence are separate from temporal coverage. Four points over fifteen minutes can have 100% temporal coverage but still be marked **Sparse GPS** with low route confidence.
+- Route confidence is high only with dense samples, short intervals, no gaps and high coverage. Low confidence means distances and movement between points are estimates, even when the points themselves are real.
 - The integration stores only detected trip summaries and their recorded route points in its own local store. This is not a rolling GPS log.
 - Historical queries are bounded (maximum 365 days per request and a maximum sample count), chunked, paginated, cached briefly in memory and executed through the Recorder executor so the event loop is not blocked.
 - If Recorder is unavailable, the tracker is excluded, or history was purged, the panel reports that condition and does not fabricate past trips.
@@ -240,7 +242,9 @@ Trip Intelligence reads history through Home Assistant's supported Recorder hist
 - Membership history is re-checked server-side on every query, just like live snapshots. Viewers cannot purge records or change permissions.
 - Recorded routes preserve Recorder gaps. Segments are disconnected, and a dashed amber bridge marks the missing interval without contributing to distance or speed statistics.
 - Historical start/end labels use historical zone or Geocoded Location states, matched in either direction around the GPS timestamp with a location-proximity check. The current address is never applied to a past trip.
-- Movement type prefers a real activity sensor. Native speed classification requires corroborating samples, never a single potentially invalid speed value. Live activity badges still never infer movement from speed.
+- Movement type prioritizes fresh, confident native activity. Automotive activity is driving even in slow traffic. A cycling/walking activity value that conflicts with a sustained car-like native speed profile (for example 2.4 miles in 15 minutes with a 38 mph peak) is shown as **Estimated driving**, not cycling.
+- Without reliable activity, moderate-speed trips remain **Unknown** rather than being guessed as cycling. A single maximum speed reading alone cannot classify driving.
+- Low-confidence or stale activity is weighted down and can be superseded by corroborated speed evidence. Live activity badges still never infer movement from speed.
 - A trip with no displacement and only one speed sample is not created.
 - Deleting a member removes their integration-owned trip records. Deleting trip records does not purge Home Assistant Recorder history.
 
@@ -278,7 +282,8 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - Self-hosted XYZ raster tiles are supported for offline or private deployments.
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
-- Zones are read from real `zone.*` entities and are read-only in v0.2.3.
+- The route legend is rendered outside the map overlay in the trip panel, so it cannot overlap OpenFreeMap/provider attribution on mobile screens.
+- Zones are read from real `zone.*` entities and are read-only in v0.2.4.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -358,6 +363,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.1.3** | Structured Companion address labels, stale-address protection, activity-only movement labels, map label contrast, single attribution, dynamic small-family map |
 | **0.2.0** | Recorder-based trip detection, historical recorded routes, distance/driving statistics, live active-trip interface, per-member history permissions, retention and purge |
 | **0.2.3** | All-state Recorder retrieval, sparse-trip statistics, partial routes and GPS points, historical address matching, history authorization hardening, privacy-safe diagnostics, optional active-trip refresh |
+| **0.2.4** | Movement-classification conflict handling, slow-traffic driving, route-confidence and sparse-GPS warnings, historical route selection fitting, non-overlapping map legend |
 | 0.3.0 | Saved places, geofencing, arrival/departure notifications, scheduled alerts, low-battery notifications, optional routing/ETA providers |
 | 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, configurable retention, personal history deletion |
 | 0.5.0 | Optional OwnTracks integration, offline recovery where supported, experimental crash-detection research (never claimed without native sensor support) |
@@ -366,7 +372,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 
 ---
 
-## Known limitations (v0.2.3)
+## Known limitations (v0.2.4)
 
 - No geofencing, alerts, SOS or crash detection yet.
 - No routing, ETA, traffic or reverse geocoding. The ETA card remains blank; address labels are read from the Companion geocoded-location sensor only.
@@ -383,6 +389,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 - External OpenFreeMap or self-hosted tile requests require explicit consent and may reveal the viewed map area to the provider. OpenFreeMap sees the requested vector tiles/viewport, but xLab never sends family names, device IDs or GPS history to the provider.
 - No crash detection; the UI explicitly marks it unsupported.
 - No physical Android or iOS device testing has been performed for this release. Automated layout and build tests run, but real-device WebView behaviour should be validated by users.
+- Movement classification cannot be perfect when the Companion activity sensor is missing or wrong. Conflicting or sparse evidence produces **Unknown** or **Estimated driving** rather than a confident label.
 - No end-to-end encryption.
 - Home Assistant’s Recorder may already retain device tracker history outside this integration’s control.
 - External map tiles are optional and subject to the provider’s terms and attribution requirements.

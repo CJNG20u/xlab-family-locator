@@ -179,6 +179,11 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         movementSource: 'activity_sensor',
         recordedPoints: 12,
         dataCompletenessPercent: 92,
+        averageSampleIntervalSeconds: 90,
+        samplingDensityPerMinute: 0.67,
+        routeConfidence: 'high',
+        routeConfidencePercent: 92,
+        sparseGps: false,
         startAddress: '1 Demo Street',
         endAddress: null,
         lastUpdatedIso: now(),
@@ -187,6 +192,49 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         routePoints: [[0.0006,0.0004],[0.0011,0.0006],[0.0015,0.0009],[0.002,0.0012]],
         gapConnections: [],
         segments: [{ id: 'demo_seg_active', source: 'recorded_gps', coordinates: [[0.0006,0.0004],[0.0011,0.0006],[0.0015,0.0009],[0.002,0.0012]] }],
+      },
+      {
+        id: 'trip_demo_completed',
+        memberId: 'demo_member_1',
+        status: 'completed',
+        startedAtIso: new Date(Date.now() - 3 * 60 * 60000).toISOString(),
+        endedAtIso: new Date(Date.now() - 2.75 * 60 * 60000).toISOString(),
+        startLabel: 'Demo Office',
+        endLabel: 'Demo Depot',
+        startPlaceId: null,
+        endPlaceId: null,
+        durationMinutes: 15,
+        distanceMiles: 2.4,
+        recordedDistanceMiles: 0.8,
+        distanceAvailable: true,
+        distanceEstimated: true,
+        avgSpeedMph: 9,
+        avgSpeedSource: 'estimated_gap_distance',
+        maxSpeedMph: 38,
+        maxSpeedSource: 'native',
+        movementType: 'driving',
+        movementSource: 'speed_activity_conflict',
+        recordedPoints: 4,
+        dataCompletenessPercent: 100,
+        averageSampleIntervalSeconds: 300,
+        samplingDensityPerMinute: 0.27,
+        routeConfidence: 'low',
+        routeConfidencePercent: 55,
+        sparseGps: true,
+        startAddress: '1 Demo Street',
+        endAddress: '2 Demo Street',
+        lastUpdatedIso: new Date(Date.now() - 2.75 * 60 * 60000).toISOString(),
+        hasEstimatedSegments: true,
+        hasGpsGaps: true,
+        routePoints: [[0.003,0.002],[0.004,0.0025],[0.006,0.0035],[0.008,0.004]],
+        gapConnections: [
+          [[0.004,0.0025],[0.006,0.0035]],
+          [[0.006,0.0035],[0.008,0.004]],
+        ],
+        segments: [
+          { id: 'demo_seg_completed_a', source: 'recorded_gps', coordinates: [[0.003,0.002],[0.004,0.0025]] },
+          { id: 'demo_seg_completed_b', source: 'recorded_gps', coordinates: [[0.006,0.0035],[0.008,0.004]] },
+        ],
       },
     ],
     alerts: [],
@@ -261,7 +309,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.2.3-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.2.4-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -479,8 +527,7 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
   }
 
   async queryTrips(_query: TripHistoryQuery): Promise<TripHistoryResult> {
-    const active = this.snapshot.trips.find((trip) => trip.status === 'active') ?? null;
-    const trips = active ? [active] : [];
+    const trips = this.snapshot.trips;
     return {
       trips,
       total: trips.length,
