@@ -120,7 +120,7 @@ def zone_payloads(hass: HomeAssistant) -> list[dict[str, Any]]:
         latitude = as_float(state.attributes.get("latitude"))
         longitude = as_float(state.attributes.get("longitude"))
         radius = as_float(state.attributes.get("radius"))
-        if latitude is None or longitude is None:
+        if latitude is None or longitude is None or radius is None:
             continue
         category = "home" if state.entity_id == "zone.home" else "custom"
         zones.append(
@@ -131,7 +131,7 @@ def zone_payloads(hass: HomeAssistant) -> list[dict[str, Any]]:
                 "address": "",
                 "lat": round(latitude, 6),
                 "lng": round(longitude, 6),
-                "radiusMeters": round(radius, 1) if radius is not None else 100.0,
+                "radiusMeters": round(radius, 1),
                 "haZoneEntityId": state.entity_id,
                 "passive": bool(state.attributes.get("passive", False)),
                 "readOnly": True,
