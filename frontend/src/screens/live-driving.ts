@@ -12,6 +12,7 @@ import type { FamilyMember } from '@/types/familyLocator';
 import {
   formatAccuracy,
   formatDistance,
+  formatDuration,
   formatRelativeTime,
   formatSpeedValue,
   getEntityStatusLabel,
@@ -68,6 +69,10 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
   const stale = staleReason(activeMember);
   const minutesSince = getMinutesSince(activeMember.lastUpdatedIso);
   const sourceLabel = getMovementSourceLabel(activeMember);
+  const activeTrip =
+    snapshot.trips.find(
+      (trip) => trip.memberId === activeMember.id && trip.status === 'active'
+    ) ?? null;
 
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
@@ -75,6 +80,7 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
         <xlab-locator-map
           .members=${snapshot.members}
           .places=${snapshot.places}
+          .trips=${activeTrip ? [activeTrip] : []}
           .settings=${snapshot.settings}
           .selectedMemberId=${activeMember.id}
           .followMemberId=${panel.liveFollowEnabled ? activeMember.id : null}
@@ -227,6 +233,34 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
           </div>
         </div>
 
+        ${activeTrip
+          ? html`<div class="rounded-2xl border border-cyan-400/30 bg-cyan-500/[0.06] p-4">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 text-xs font-semibold text-cyan-200">
+                  ${icon('Route', { size: 14 })}<span>Active trip</span>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-cyan-400/30 px-2.5 text-xs text-cyan-200 hover:bg-cyan-500/15"
+                  @click=${() => panel.openMemberTrips(activeMember.id)}
+                >${icon('History', { size: 13 })}<span>History</span></button>
+              </div>
+              <div class="mt-2 truncate text-sm font-medium text-zinc-100">
+                ${activeTrip.startLabel} → ${activeTrip.endLabel}
+              </div>
+              <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-400">
+                <span>${activeTrip.recordedPoints} GPS points</span>
+                <span aria-hidden="true">·</span>
+                <span>${activeTrip.dataCompletenessPercent.toFixed(0)}% data completeness</span>
+                <span aria-hidden="true">·</span>
+                <span>Updated ${formatRelativeTime(activeTrip.lastUpdatedIso)}</span>
+              </div>
+              ${activeTrip.hasEstimatedSegments
+                ? html`<div class="mt-1 text-[11px] text-amber-300">Route includes a recorded GPS gap shown as a dashed line.</div>`
+                : nothing}
+            </div>`
+          : nothing}
+
         <div class="grid grid-cols-3 gap-2.5">
           <div class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-3">
             <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
@@ -240,16 +274,22 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
               ${icon('Route', { size: 14, className: 'text-emerald-400' })}<span>Home</span>
             </div>
             <div class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">
-              ${formatDistance(activeMember.distanceFromHomeMiles, snapshot.settings.unitSystem)}
+              ${activeTrip
+                ? formatDistance(activeTrip.distanceMiles, snapshot.settings.unitSystem)
+                : formatDistance(activeMember.distanceFromHomeMiles, snapshot.settings.unitSystem)}
             </div>
-            <div class="truncate text-[11px] text-zinc-500">Straight-line</div>
+            <div class="truncate text-[11px] text-zinc-500">${activeTrip ? 'Trip distance' : 'From home · straight-line'}</div>
           </div>
           <div class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-3">
             <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
               ${icon('Timer', { size: 14, className: 'text-zinc-300' })}<span>Duration</span>
             </div>
-            <div class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">—</div>
-            <div class="truncate text-[11px] text-zinc-500">Trips v0.2.0</div>
+            <div class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">
+              ${activeTrip ? formatDuration(Math.round(activeTrip.durationMinutes)) : '—'}
+            </div>
+            <div class="truncate text-[11px] text-zinc-500">
+              ${activeTrip ? 'Active trip' : 'No active trip'}
+            </div>
           </div>
         </div>
 

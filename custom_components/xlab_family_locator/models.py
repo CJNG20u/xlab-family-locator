@@ -90,6 +90,8 @@ class MemberConfig:
     speed_entity_id: str | None = None
     address_entity_id: str | None = None
     device_id: str | None = None
+    history_shared: bool = True
+    history_user_id: str | None = None
     accent_color: str = ACCENT_COLORS[0]
     sharing_enabled: bool = True
     consent_given: bool = True
@@ -176,6 +178,14 @@ class MemberConfig:
             device_id=_clean_text(
                 data.get("device_id"),
                 field_name="device_id",
+                max_length=64,
+                required=False,
+            )
+            or None,
+            history_shared=bool(data.get("history_shared", True)),
+            history_user_id=_clean_text(
+                data.get("history_user_id"),
+                field_name="history_user_id",
                 max_length=64,
                 required=False,
             )
@@ -292,6 +302,14 @@ class MemberConfig:
                 required=False,
             )
             or None,
+            history_shared=bool(data.get("history_shared", True)),
+            history_user_id=_clean_text(
+                data.get("history_user_id"),
+                field_name="history_user_id",
+                max_length=64,
+                required=False,
+            )
+            or None,
             accent_color=_validate_color(data.get("accent_color")) or accent,
             sharing_enabled=bool(data.get("sharing_enabled", True)),
             consent_given=True,
@@ -331,6 +349,18 @@ class MemberConfig:
                 _clean_text(
                     data["device_id"],
                     field_name="device_id",
+                    max_length=64,
+                    required=False,
+                )
+                or None
+            )
+        if "history_shared" in data:
+            updates["history_shared"] = bool(data["history_shared"])
+        if "history_user_id" in data:
+            updates["history_user_id"] = (
+                _clean_text(
+                    data["history_user_id"],
+                    field_name="history_user_id",
                     max_length=64,
                     required=False,
                 )

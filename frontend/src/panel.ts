@@ -12,7 +12,10 @@ import type {
   EntityMappingUpdate,
   FamilyLocatorAdapter,
   FamilyLocatorSnapshot,
+  HaUser,
   ScreenId,
+  TripRecord,
+  TripHistoryResult,
   SettingsUpdate,
 } from '@/types/familyLocator';
 import type { HomeAssistant, PanelInfo, PanelRoute } from '@/types/hass';
@@ -111,6 +114,18 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public tripsCustomStart = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
   @state() public tripsCustomEnd = new Date().toISOString().slice(0, 10);
   @state() public tripsFocusNonce = 0;
+  @state() public tripsData: TripRecord[] = [];
+  @state() public tripsLoading = false;
+  @state() public tripsError: string | null = null;
+  @state() public tripsMessage: string | null = null;
+  @state() public tripsRecorderAvailable = true;
+  @state() public tripsTotal = 0;
+  @state() public tripsTruncated = false;
+  @state() public tripsSource: 'recorder' | 'integration_store' = 'recorder';
+  @state() public tripsAddressAvailable = false;
+  @state() public tripsTotalDistance = 0;
+  @state() public tripsTotalDuration = 0;
+  @state() public tripsLimit = 50;
 
   // Places
   @state() public placesSelectedId: string | null = null;
@@ -154,6 +169,10 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public discoveryLoading = false;
   @state() public discoveryError: string | null = null;
   @state() public requestCooldowns: Record<string, number> = {};
+  @state() public haUsers: HaUser[] = [];
+  @state() public usersLoading = false;
+  @state() public pendingPurgeMemberId: string | null = null;
+  private tripsRequestId = 0;
 
   private initialized = false;
   private initializing = false;
@@ -286,8 +305,15 @@ export class XlabFamilyLocatorPanel extends LitElement {
 
   public navigate(screen: ScreenId): void {
     this.screen = screen;
-    if (screen === 'trips') this.tripMemberFilter = null;
-    if (screen === 'settings') void this.loadDiscovery();
+    if (screen === 'trips') {
+      this.tripMemberFilter = null;
+      this.tripsMemberFilter = 'all';
+      void this.loadTrips();
+    }
+    if (screen === 'settings') {
+      void this.loadDiscovery();
+      void this.loadUsers();
+    }
   }
 
   public openMemberTrips(memberId: string): void {
@@ -296,6 +322,111 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.tripsSelectedId = null;
     this.tripsExpandedId = null;
     this.screen = 'trips';
+    void this.loadTrips();
+  }
+
+  private tripRange(): { start: string; end: string } {
+    const end = new Date();
+    let start: Date;
+    if (this.tripsDateFilter === 'today') {
+      start = new Date();
+      start.setHours(0, 0, 0, 0);
+    } else if (this.tripsDateFilter === '24h') {
+      start = new Date(end.getTime() - 24 * 3_600_000);
+    } else if (this.tripsDateFilter === '3d') {
+      start = new Date(end.getTime() - 3 * 86_400_000);
+    } else if (this.tripsDateFilter === '7d') {
+      start = new Date(end.getTime() - 7 * 86_400_000);
+    } else {
+      start = new Date(`${this.tripsCustomStart}T00:00:00`);
+      end.setTime(new Date(`${this.tripsCustomEnd}T23:59:59`).getTime());
+    }
+    return { start: start.toISOString(), end: end.toISOString() };
+  }
+
+  public async loadTrips(append = false): Promise<void> {
+    if (!this.adapter || !this.snapshot) return;
+    const requestId = ++this.tripsRequestId;
+    this.tripsLoading = true;
+    this.tripsError = null;
+    const range = this.tripRange();
+    try {
+      const result: TripHistoryResult = await this.adapter.queryTrips({
+        memberId: this.tripsMemberFilter === 'all' ? null : this.tripsMemberFilter,
+        start: range.start,
+        end: range.end,
+        offset: append ? this.tripsData.length : 0,
+        limit: this.tripsLimit,
+      });
+      if (requestId !== this.tripsRequestId) return;
+      this.tripsData = append ? [...this.tripsData, ...result.trips] : result.trips;
+      this.tripsTotal = result.total;
+      this.tripsTotalDistance = result.totalDistanceMiles;
+      this.tripsTotalDuration = result.totalDurationMinutes;
+      this.tripsMessage = result.message;
+      this.tripsRecorderAvailable = result.recorderAvailable;
+      this.tripsTruncated = result.truncated;
+      this.tripsSource = result.source;
+      this.tripsAddressAvailable = result.addressAvailable;
+      if (
+        !this.tripsData.some((trip) => trip.id === this.tripsSelectedId)
+      ) {
+        this.tripsSelectedId = this.tripsData[0]?.id ?? null;
+        this.tripsExpandedId = this.tripsData[0]?.id ?? null;
+      }
+      this.tripsFocusNonce += 1;
+    } catch (error) {
+      if (requestId === this.tripsRequestId) {
+        this.tripsError = this.errorMessage(error);
+        this.tripsData = [];
+      }
+    } finally {
+      if (requestId === this.tripsRequestId) this.tripsLoading = false;
+    }
+  }
+
+  public selectTrip(tripId: string): void {
+    this.tripsSelectedId = tripId;
+    this.tripsExpandedId = this.tripsExpandedId === tripId ? null : tripId;
+    this.tripsFocusNonce += 1;
+  }
+
+  public async loadUsers(): Promise<void> {
+    if (!this.adapter || !this.snapshot?.viewer.canConfigure || this.usersLoading) return;
+    if (this.haUsers.length > 0) return;
+    this.usersLoading = true;
+    try {
+      this.haUsers = await this.adapter.listUsers();
+    } catch {
+      this.haUsers = [];
+    } finally {
+      this.usersLoading = false;
+    }
+  }
+
+  public async updateMemberHistory(
+    memberId: string,
+    patch: { history_shared?: boolean; history_user_id?: string | null }
+  ): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.updateMemberHistory(memberId, patch);
+      this.showToast('Trip history permissions updated');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async purgeMemberTrips(memberId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      const result = await this.adapter.purgeMemberTrips(memberId);
+      this.tripsData = this.tripsData.filter((trip) => trip.memberId !== memberId);
+      this.pendingPurgeMemberId = null;
+      this.showToast(`${result.removed} integration-owned trip record(s) removed`);
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
   }
 
   public openLiveDriving(memberId: string): void {

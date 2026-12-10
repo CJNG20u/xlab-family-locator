@@ -13,6 +13,8 @@ from .const import (
     MAP_SOURCES,
     PLATFORMS,
     ROLES,
+    TRIP_QUERY_DEFAULT_LIMIT,
+    TRIP_QUERY_MAX_LIMIT,
     UNIT_SYSTEMS,
     WS_DISCOVER_ENTITIES,
     WS_GET_SNAPSHOT,
@@ -24,6 +26,9 @@ from .const import (
     WS_MEMBER_UPDATE,
     WS_SETTINGS_UPDATE,
     WS_SUBSCRIBE,
+    WS_TRIPS_PURGE,
+    WS_TRIPS_QUERY,
+    WS_USERS_LIST,
 )
 from .coordinator import (
     FamilyLocatorData,
@@ -158,6 +163,8 @@ MEMBER_ADD_SCHEMA = {
     vol.Optional("device_id"): vol.Any(None, str),
     vol.Optional("accent_color"): str,
     vol.Optional("sharing_enabled", default=True): bool,
+    vol.Optional("history_shared", default=True): bool,
+    vol.Optional("history_user_id"): vol.Any(None, str),
     vol.Required("consent_given"): bool,
 }
 
@@ -199,6 +206,8 @@ MEMBER_UPDATE_SCHEMA = {
     vol.Optional("device_id"): vol.Any(None, str),
     vol.Optional("accent_color"): str,
     vol.Optional("sharing_enabled"): bool,
+    vol.Optional("history_shared"): bool,
+    vol.Optional("history_user_id"): vol.Any(None, str),
 }
 
 
@@ -372,6 +381,105 @@ async def websocket_settings_update(
     connection.send_result(msg["id"], {"updated": True})
 
 
+@callback
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_TRIPS_QUERY,
+        vol.Optional("member_id"): vol.Any(None, str),
+        vol.Required("start"): str,
+        vol.Required("end"): str,
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        vol.Optional("limit", default=TRIP_QUERY_DEFAULT_LIMIT): vol.All(
+            int, vol.Range(min=1, max=TRIP_QUERY_MAX_LIMIT)
+        ),
+    }
+)
+@websocket_api.async_response
+async def websocket_trips_query(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return authorized, bounded trip history."""
+    data = _get_data(hass, connection, msg)
+    if data is None:
+        return
+    try:
+        start = _parse_iso(msg["start"])
+        end = _parse_iso(msg["end"])
+    except ValueError:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_INVALID_FORMAT, "Invalid history date range"
+        )
+        return
+    try:
+        result = await data.async_query_trips(
+            connection.user,
+            member_id=msg.get("member_id"),
+            start=start,
+            end=end,
+            offset=msg["offset"],
+            limit=msg["limit"],
+        )
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Member not found")
+        return
+    except PermissionError:
+        _send_unauthorized(connection, msg)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_TRIPS_PURGE,
+        vol.Required("member_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_trips_purge(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete integration-owned trip records for a member."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    removed = await data.async_purge_member_trips(msg["member_id"])
+    connection.send_result(msg["id"], {"removed": removed})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_USERS_LIST})
+@websocket_api.async_response
+async def websocket_users_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List Home Assistant users for participant self-history mapping."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    users = await hass.auth.async_get_users()
+    connection.send_result(
+        msg["id"],
+        {
+            "users": [
+                {
+                    "id": user.id,
+                    "name": user.name,
+                    "isAdmin": user.is_admin,
+                    "isActive": user.is_active,
+                }
+                for user in users
+            ]
+        },
+    )
+
+
 COMMANDS = (
     websocket_get_snapshot,
     websocket_subscribe,
@@ -383,6 +491,9 @@ COMMANDS = (
     websocket_settings_update,
     websocket_map_set_source,
     websocket_member_request_location,
+    websocket_trips_query,
+    websocket_trips_purge,
+    websocket_users_list,
 )
 
 
@@ -391,3 +502,12 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     """Register all WebSocket commands once per Home Assistant process."""
     for command in COMMANDS:
         websocket_api.async_register_command(hass, command)
+
+
+def _parse_iso(value: str):
+    from datetime import UTC, datetime
+
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)

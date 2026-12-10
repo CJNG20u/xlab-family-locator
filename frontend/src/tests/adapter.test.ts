@@ -43,6 +43,8 @@ function snapshot(): FamilyLocatorSnapshot {
       respectHaTheme: false,
       staleAfterMinutes: 15,
       allowNonAdminViewers: false,
+      tripRetentionDays: 90,
+      tripHistoryVisibility: 'admins',
     },
     capabilities: {
       liveLocations: true,
@@ -70,7 +72,7 @@ function snapshot(): FamilyLocatorSnapshot {
       domain: 'xlab_family_locator',
       version: '0.1.0',
       staleAfterMinutes: 15,
-      recorderHistory: false,
+      recorderHistory: true,
     },
   };
 }
@@ -80,6 +82,27 @@ function createHass() {
     if (message.type === 'xlab_family_locator/get_snapshot') return snapshot();
     if (message.type === 'xlab_family_locator/members/request_location') {
       return { requested: true, memberId: 'member_1', retryAfterSeconds: 60 };
+    }
+    if (message.type === 'xlab_family_locator/trips/query') {
+      return {
+        trips: [],
+        total: 0,
+        totalDistanceMiles: 0,
+        totalDurationMinutes: 0,
+        offset: 0,
+        limit: 50,
+        recorderAvailable: false,
+        message: null,
+        truncated: false,
+        addressAvailable: false,
+        source: 'integration_store',
+      };
+    }
+    if (message.type === 'xlab_family_locator/trips/purge') {
+      return { removed: 2 };
+    }
+    if (message.type === 'xlab_family_locator/users/list') {
+      return { users: [{ id: 'user_1', name: 'Admin', isAdmin: true, isActive: true }] };
     }
     if (message.type === 'xlab_family_locator/discover_entities') {
       return {
@@ -194,3 +217,45 @@ describe('HomeAssistantWsAdapter', () => {
     await expect(promise).rejects.toMatchObject({ code: 'unauthorized' });
   });
 });
+
+  it('queries bounded history and participant permissions over WS', async () => {
+    const hass = createHass();
+    const adapter = new HomeAssistantWsAdapter(hass as never);
+
+    const history = await adapter.queryTrips({
+      memberId: 'member_1',
+      start: '2026-01-01T00:00:00Z',
+      end: '2026-01-02T00:00:00Z',
+      offset: 10,
+      limit: 25,
+    });
+    expect(history.source).toBe('integration_store');
+    expect(hass.callWS).toHaveBeenLastCalledWith({
+      type: 'xlab_family_locator/trips/query',
+      member_id: 'member_1',
+      start: '2026-01-01T00:00:00Z',
+      end: '2026-01-02T00:00:00Z',
+      offset: 10,
+      limit: 25,
+    });
+
+    await adapter.purgeMemberTrips('member_1');
+    expect(hass.callWS).toHaveBeenLastCalledWith({
+      type: 'xlab_family_locator/trips/purge',
+      member_id: 'member_1',
+    });
+
+    const users = await adapter.listUsers();
+    expect(users[0]?.id).toBe('user_1');
+
+    await adapter.updateMemberHistory('member_1', {
+      history_shared: false,
+      history_user_id: null,
+    });
+    expect(hass.callWS).toHaveBeenLastCalledWith({
+      type: 'xlab_family_locator/members/update',
+      member_id: 'member_1',
+      history_shared: false,
+      history_user_id: null,
+    });
+  });

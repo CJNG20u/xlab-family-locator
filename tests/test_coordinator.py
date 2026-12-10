@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from custom_components.xlab_family_locator.const import DOMAIN
 from custom_components.xlab_family_locator.models import MemberValidationError
+from custom_components.xlab_family_locator.trips import TripRecord, TripSegment
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -276,3 +278,64 @@ async def test_map_without_consent_falls_back_to_amoled(
     assert snapshot["settings"]["mapSource"] == "amoled"
     assert snapshot["settings"]["mapSourceConfigured"] == "openfreemap_dark"
     assert snapshot["settings"]["externalTilesConsent"] is False
+
+
+async def test_active_trip_routes_respect_history_permissions(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_admin_user,
+    hass_read_only_user,
+) -> None:
+    add_phone_states(hass)
+    data = hass.data[DOMAIN][config_entry.entry_id]
+    member = await data.async_add_member(member_payload())
+
+    now = datetime.now(UTC)
+    data.trip_manager.store.trips.append(
+        TripRecord(
+            id="trip_active",
+            member_id=member.id,
+            status="active",
+            started_at=now,
+            ended_at=None,
+            start_label="Recorded location",
+            end_label="In progress",
+            start_place_id=None,
+            end_place_id=None,
+            duration_minutes=10,
+            distance_miles=1.2,
+            avg_speed_mph=7,
+            max_speed_mph=12,
+            max_speed_source="native",
+            movement_type="driving",
+            movement_source="activity_sensor",
+            recorded_points=3,
+            data_completeness_percent=100,
+            start_address=None,
+            end_address=None,
+            segments=[
+                TripSegment(
+                    id="segment_0",
+                    coordinates=[[-122.6, 45.5], [-122.59, 45.51]],
+                )
+            ],
+        )
+    )
+
+    # Admin sees the active trip; viewers do not when history is admin-only.
+    assert data.snapshot_for_user(hass_admin_user)["trips"]
+    assert data.snapshot_for_user(hass_read_only_user)["trips"] == []
+
+    # Allowing viewers is still not enough without member history visibility.
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            **config_entry.options,
+            "allow_non_admin_viewers": True,
+            "trip_history_visibility": "viewers",
+        },
+    )
+    await hass.async_block_till_done()
+    viewer_snapshot = data.snapshot_for_user(hass_read_only_user)
+    assert viewer_snapshot["trips"][0]["id"] == "trip_active"
+    assert viewer_snapshot["members"][0]["activeTripId"] == "trip_active"

@@ -25,6 +25,7 @@ from .panel import (
     async_unregister_panel,
 )
 from .store import FamilyLocatorStore
+from .trip_store import TripStore
 from .websocket_api import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -81,6 +82,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Delete locally stored enrollment and consent data."""
     store = FamilyLocatorStore(hass, entry.entry_id)
     await store.async_remove()
+    trip_store = TripStore(hass, entry.entry_id)
+    await trip_store.async_remove()
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:

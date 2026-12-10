@@ -15,13 +15,13 @@ import {
   buildGeofenceCirclePolygon,
   createMapStyleInput,
   isOpenFreeMapSource,
-  OPENFREEMAP_ATTRIBUTION,
   type GeoJsonFeatureCollection,
 } from '@/components/map/amoledMapStyle';
 import type {
   FamilyMember,
   LocatorSettings,
   SavedPlace,
+  TripRecord,
 } from '@/types/familyLocator';
 
 const MAPLIBRE_WORKER_URL = import.meta.env.DEV
@@ -57,6 +57,7 @@ function markerLabel(member: FamilyMember): string {
 export class XlabLocatorMap extends LitElement {
   @property({ attribute: false }) public members: FamilyMember[] = [];
   @property({ attribute: false }) public places: SavedPlace[] = [];
+  @property({ attribute: false }) public trips: TripRecord[] = [];
   @property({ attribute: false }) public settings!: LocatorSettings;
   @property({ attribute: false }) public selectedMemberId: string | null = null;
   @property({ attribute: false }) public selectedPlaceId: string | null = null;
@@ -136,7 +137,7 @@ export class XlabLocatorMap extends LitElement {
       this.syncMarkers();
     }
 
-    if (changed.has('showGeofences') || changed.has('showAccuracy')) {
+    if (changed.has('showGeofences') || changed.has('showAccuracy') || changed.has('trips')) {
       this.syncOverlays();
     }
 
@@ -162,10 +163,9 @@ export class XlabLocatorMap extends LitElement {
   }
 
   private attribution(): string | undefined {
-    if (!this.settings) return undefined;
-    if (isOpenFreeMapSource(this.settings.mapSource)) return OPENFREEMAP_ATTRIBUTION;
-    // Local raster attribution is already attached to the style source. Do not
-    // add a second copy through customAttribution.
+    // OpenFreeMap's TileJSON already reports OpenStreetMap, OpenMapTiles and
+    // OpenFreeMap credits. Local raster attribution lives on the style source.
+    // A custom attribution would render the same credits twice in one control.
     return undefined;
   }
 
@@ -507,6 +507,74 @@ export class XlabLocatorMap extends LitElement {
     };
   }
 
+  private routeGeoJson(): GeoJsonFeatureCollection {
+    const features = [];
+    for (const trip of this.trips) {
+      for (const segment of trip.segments) {
+        if (segment.coordinates.length < 2) continue;
+        features.push({
+          type: 'Feature' as const,
+          properties: { tripId: trip.id, active: trip.status === 'active' ? 1 : 0 },
+          geometry: {
+            type: 'LineString' as const,
+            coordinates: segment.coordinates,
+          },
+        });
+      }
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  /**
+   * Dashed bridges between recorded segments. They make a Recorder gap visible
+   * and are never treated as recorded GPS or used for distance statistics.
+   */
+  private routeGapGeoJson(): GeoJsonFeatureCollection {
+    const features = [];
+    for (const trip of this.trips) {
+      for (let index = 1; index < trip.segments.length; index += 1) {
+        const previous = trip.segments[index - 1]?.coordinates;
+        const next = trip.segments[index]?.coordinates;
+        const from = previous?.[previous.length - 1];
+        const to = next?.[0];
+        if (!from || !to) continue;
+        features.push({
+          type: 'Feature' as const,
+          properties: { tripId: trip.id },
+          geometry: {
+            type: 'LineString' as const,
+            coordinates: [from, to],
+          },
+        });
+      }
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  private routeEndpointsGeoJson(): GeoJsonFeatureCollection {
+    const features = [];
+    for (const trip of this.trips) {
+      const first = trip.segments[0]?.coordinates[0];
+      const lastSegment = trip.segments[trip.segments.length - 1];
+      const last = lastSegment?.coordinates[lastSegment.coordinates.length - 1];
+      if (first) {
+        features.push({
+          type: 'Feature' as const,
+          properties: { role: 'start' },
+          geometry: { type: 'Point' as const, coordinates: first },
+        });
+      }
+      if (last) {
+        features.push({
+          type: 'Feature' as const,
+          properties: { role: 'end' },
+          geometry: { type: 'Point' as const, coordinates: last },
+        });
+      }
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
   private upsertSource(map: MapLibreMap, id: string, data: GeoJsonFeatureCollection): void {
     const existing = map.getSource(id) as GeoJSONSource | undefined;
     if (existing) {
@@ -525,6 +593,9 @@ export class XlabLocatorMap extends LitElement {
 
     this.upsertSource(map, 'xlab-accuracy', this.accuracyGeoJson());
     this.upsertSource(map, 'xlab-zones', this.zonesGeoJson());
+    this.upsertSource(map, 'xlab-routes-recorded', this.routeGeoJson());
+    this.upsertSource(map, 'xlab-routes-estimated', this.routeGapGeoJson());
+    this.upsertSource(map, 'xlab-route-endpoints', this.routeEndpointsGeoJson());
 
     if (!map.getLayer('xlab-accuracy-fill')) {
       map.addLayer({
@@ -561,6 +632,60 @@ export class XlabLocatorMap extends LitElement {
         },
       });
     }
+    if (!map.getLayer('xlab-routes-recorded-halo')) {
+      map.addLayer({
+        id: 'xlab-routes-recorded-halo',
+        type: 'line',
+        source: 'xlab-routes-recorded',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['case', ['==', ['get', 'active'], 1], '#06B6D4', '#10B981'],
+          'line-width': 9,
+          'line-opacity': 0.22,
+          'line-blur': 4,
+        },
+      });
+    }
+    if (!map.getLayer('xlab-routes-recorded-line')) {
+      map.addLayer({
+        id: 'xlab-routes-recorded-line',
+        type: 'line',
+        source: 'xlab-routes-recorded',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['case', ['==', ['get', 'active'], 1], '#22D3EE', '#10B981'],
+          'line-width': 3.5,
+          'line-opacity': 0.95,
+        },
+      });
+    }
+    if (!map.getLayer('xlab-routes-estimated-line')) {
+      map.addLayer({
+        id: 'xlab-routes-estimated-line',
+        type: 'line',
+        source: 'xlab-routes-estimated',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#F59E0B',
+          'line-width': 3,
+          'line-opacity': 0.85,
+          'line-dasharray': [2, 2.5],
+        },
+      });
+    }
+    if (!map.getLayer('xlab-route-endpoints-circle')) {
+      map.addLayer({
+        id: 'xlab-route-endpoints-circle',
+        type: 'circle',
+        source: 'xlab-route-endpoints',
+        paint: {
+          'circle-radius': 6,
+          'circle-color': ['case', ['==', ['get', 'role'], 'start'], '#10B981', '#F43F5E'],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#000000',
+        },
+      });
+    }
     if (!map.getLayer('xlab-zones-stroke')) {
       map.addLayer({
         id: 'xlab-zones-stroke',
@@ -594,6 +719,27 @@ export class XlabLocatorMap extends LitElement {
         map.flyTo({
           center: [member.location.lng, member.location.lat],
           zoom: 15,
+          duration: 650,
+        });
+        return;
+      }
+    }
+
+    if (this.trips.length > 0) {
+      const bounds = new LngLatBounds();
+      let hasRoute = false;
+      for (const trip of this.trips) {
+        for (const segment of trip.segments) {
+          for (const coordinate of segment.coordinates) {
+            bounds.extend(coordinate as [number, number]);
+            hasRoute = true;
+          }
+        }
+      }
+      if (hasRoute) {
+        map.fitBounds(bounds, {
+          padding: { top: 72, bottom: 72, left: 48, right: 48 },
+          maxZoom: 15,
           duration: 650,
         });
         return;

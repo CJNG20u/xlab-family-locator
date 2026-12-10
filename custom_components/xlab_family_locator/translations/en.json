@@ -26,7 +26,14 @@
           "map_source": "Map source",
           "map_tile_url": "Local raster tile URL template",
           "map_attribution": "Map attribution text",
-          "external_tiles_consent": "Allow network map tile requests (OpenFreeMap or self-hosted URL)"
+          "external_tiles_consent": "Allow network map tile requests (OpenFreeMap or self-hosted URL)",
+          "trip_min_distance_miles": "Minimum trip distance (miles)",
+          "trip_min_movement_minutes": "Minimum movement duration (minutes)",
+          "trip_stationary_minutes": "Stationary duration before ending a trip (minutes)",
+          "trip_max_accuracy_meters": "Maximum acceptable GPS accuracy (meters)",
+          "trip_max_gap_minutes": "Maximum gap between GPS samples (minutes)",
+          "trip_history_retention_days": "Integration-owned trip history retention",
+          "trip_history_visibility": "Trip history visibility"
         }
       }
     },

@@ -1,8 +1,17 @@
-import { html, type TemplateResult } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
 
 import { icon } from '@/components/ui/icons';
-import { plannedNotice } from '@/components/ui/primitives';
+import { errorBanner, memberAvatar } from '@/components/ui/primitives';
 import type { XlabFamilyLocatorPanel } from '@/panel';
+import type { TripMovementType } from '@/types/familyLocator';
+import {
+  formatClockTime,
+  formatDayAndTime,
+  formatDistance,
+  formatDuration,
+  formatRelativeTime,
+  formatSpeed,
+} from '@/utils/formatters';
 
 const DATE_FILTERS = [
   ['today', 'Today'],
@@ -12,15 +21,67 @@ const DATE_FILTERS = [
   ['custom', 'Custom'],
 ] as const;
 
+function movementLabel(type: TripMovementType): string {
+  switch (type) {
+    case 'driving':
+      return 'Driving';
+    case 'walking':
+      return 'Walking';
+    case 'cycling':
+      return 'Cycling';
+    case 'running':
+      return 'Running';
+    case 'stationary':
+      return 'Stationary';
+    default:
+      return 'Movement unknown';
+  }
+}
+
+function movementIcon(type: TripMovementType): 'Car' | 'Footprints' | 'Bike' | 'HelpCircle' | 'MapPin' {
+  switch (type) {
+    case 'driving':
+      return 'Car';
+    case 'walking':
+    case 'running':
+      return 'Footprints';
+    case 'cycling':
+      return 'Bike';
+    case 'stationary':
+      return 'MapPin';
+    default:
+      return 'HelpCircle';
+  }
+}
+
+
 export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
   const snapshot = panel.snapshot!;
+  const selectedTrip =
+    panel.tripsData.find((trip) => trip.id === panel.tripsSelectedId) ??
+    panel.tripsData[0] ??
+    null;
+  const activeTrips = panel.tripsData.filter((trip) => trip.status === 'active');
+  const mapTrips = selectedTrip
+    ? [selectedTrip]
+    : activeTrips.length > 0
+      ? activeTrips
+      : panel.tripsData.slice(0, 5);
+  const totalDistance = formatDistance(
+    panel.tripsTotalDistance,
+    snapshot.settings.unitSystem
+  );
+  const totalDuration = formatDuration(Math.round(panel.tripsTotalDuration));
+
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      <div class="relative h-[38dvh] min-h-[230px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
+      <div class="relative h-[40dvh] min-h-[240px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
         <xlab-locator-map
           .members=${snapshot.members}
           .places=${snapshot.places}
+          .trips=${mapTrips}
           .settings=${snapshot.settings}
+          .selectedMemberId=${selectedTrip?.status === 'active' ? selectedTrip.memberId : null}
           .showGeofences=${snapshot.settings.showPlaceGeofences}
           .showAccuracy=${snapshot.settings.showAccuracy}
           .focusNonce=${panel.tripsFocusNonce}
@@ -30,11 +91,16 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
         ></xlab-locator-map>
         <div class="absolute bottom-3 left-3 z-10 rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3 py-2 backdrop-blur-md">
           <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
-            <span class="inline-flex items-center gap-2 text-cyan-300">
-              ${icon('MapPinned', { size: 13 })} Current live positions
+            <span class="inline-flex items-center gap-2 text-emerald-300">
+              <span class="inline-block h-0.5 w-5 rounded-full bg-emerald-400"></span>
+              Recorded GPS
+            </span>
+            <span class="inline-flex items-center gap-2 text-amber-300">
+              <span class="inline-block w-5 border-t-2 border-dashed border-amber-400"></span>
+              GPS gap (dashed bridge)
             </span>
             <span class="inline-flex items-center gap-2 text-zinc-400">
-              ${icon('Route', { size: 13 })} No historical route loaded
+              ${icon('MapPinned', { size: 13 })} Start / end
             </span>
           </div>
         </div>
@@ -42,53 +108,244 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
 
       <aside class="flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-t border-white/[0.08] bg-black lg:h-full lg:w-[420px] lg:flex-none lg:border-l lg:border-t-0 xl:w-[460px]">
         <div class="sticky top-0 z-10 space-y-3 border-b border-white/[0.06] bg-black/95 p-4 backdrop-blur-md">
-          <div>
-            <h2 class="text-sm font-semibold text-zinc-100">Trip History</h2>
-            <p class="mt-0.5 text-xs tabular-nums text-zinc-400">0 trips · no history stored</p>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-zinc-100">Trip History</h2>
+              <p class="mt-0.5 text-xs tabular-nums text-zinc-400">
+                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${totalDistance} · ${totalDuration}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5 disabled:opacity-50"
+              ?disabled=${panel.tripsLoading}
+              @click=${() => void panel.loadTrips()}
+            >${icon('RefreshCw', { size: 13, className: panel.tripsLoading ? 'animate-spin' : '' })}<span>Refresh</span></button>
           </div>
-          <div role="group" aria-label="Date range filter (planned)" class="grid grid-cols-5 gap-1 rounded-xl border border-white/[0.08] bg-[#0b0e12] p-1 opacity-55">
+
+          <div role="group" aria-label="Date range filter" class="grid grid-cols-5 gap-1 rounded-xl border border-white/[0.08] bg-[#0b0e12] p-1">
             ${DATE_FILTERS.map(
               ([key, label]) => html`<button
                 type="button"
-                disabled
-                aria-disabled="true"
-                class="min-h-[34px] whitespace-nowrap rounded-lg text-xs font-medium ${panel.tripsDateFilter ===
-                key
+                @click=${() => {
+                  panel.tripsDateFilter = key;
+                  void panel.loadTrips();
+                }}
+                class="min-h-[34px] whitespace-nowrap rounded-lg text-xs font-medium transition-colors ${panel
+                  .tripsDateFilter === key
                   ? 'bg-cyan-500 font-semibold text-black'
-                  : 'text-zinc-400'}"
+                  : 'text-zinc-400 hover:text-zinc-200'}"
               >${label}</button>`
             )}
           </div>
-          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 opacity-55">
-            <button type="button" disabled class="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-1 text-xs font-medium text-zinc-400">Everyone</button>
+
+          ${panel.tripsDateFilter === 'custom'
+            ? html`<div class="grid grid-cols-2 gap-2">
+                <label class="block text-[11px] text-zinc-400">
+                  From
+                  <input
+                    type="date"
+                    .value=${panel.tripsCustomStart}
+                    @change=${(event: Event) => {
+                      panel.tripsCustomStart = (event.target as HTMLInputElement).value;
+                      void panel.loadTrips();
+                    }}
+                    class="mt-1 w-full rounded-lg border border-white/10 bg-[#0b0e12] px-2.5 py-1.5 font-mono text-xs text-zinc-100"
+                  />
+                </label>
+                <label class="block text-[11px] text-zinc-400">
+                  To
+                  <input
+                    type="date"
+                    .value=${panel.tripsCustomEnd}
+                    @change=${(event: Event) => {
+                      panel.tripsCustomEnd = (event.target as HTMLInputElement).value;
+                      void panel.loadTrips();
+                    }}
+                    class="mt-1 w-full rounded-lg border border-white/10 bg-[#0b0e12] px-2.5 py-1.5 font-mono text-xs text-zinc-100"
+                  />
+                </label>
+              </div>`
+            : nothing}
+
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              @click=${() => {
+                panel.tripsMemberFilter = 'all';
+                void panel.loadTrips();
+              }}
+              class="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${panel
+                .tripsMemberFilter === 'all'
+                ? 'border-zinc-100 bg-zinc-100 font-semibold text-black'
+                : 'border-white/[0.08] bg-[#0b0e12] text-zinc-400 hover:text-zinc-200'}"
+            >Everyone</button>
             ${snapshot.members.map(
               (member) => html`<button
                 type="button"
-                disabled
-                class="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#0b0e12] px-3 py-1 text-xs font-medium text-zinc-400"
+                @click=${() => {
+                  panel.tripsMemberFilter = member.id;
+                  void panel.loadTrips();
+                }}
+                class="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${panel
+                  .tripsMemberFilter === member.id
+                  ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                  : 'border-white/[0.08] bg-[#0b0e12] text-zinc-400 hover:text-zinc-200'}"
               >${member.name.split(' ')[0]}</button>`
             )}
           </div>
         </div>
 
         <div class="space-y-3 p-3">
-          ${plannedNotice({
-            feature: 'Trip history and recorded routes',
-            version: 'v0.2.0',
-            description:
-              'Trip detection, recorded GPS geometry, distance statistics and route playback require a dedicated history engine. They are not generated from mock data in v0.1.0.',
-          })}
-          <div class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-6 text-center">
-            <div class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-cyan-400">
-              ${icon('Route', { size: 20 })}
-            </div>
-            <p class="text-sm font-medium text-zinc-200">No trips recorded</p>
-            <p class="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-400">
-              xLab Family Locator v0.1.0 intentionally does not write location history or duplicate
-              Home Assistant Recorder data. Existing Recorder history remains available through
-              Home Assistant’s own tools.
-            </p>
-          </div>
+          ${panel.tripsError ? errorBanner(panel.tripsError) : nothing}
+          ${!panel.tripsRecorderAvailable
+            ? html`<div class="rounded-xl border border-amber-500/35 bg-amber-950/25 px-4 py-3 text-xs leading-relaxed text-amber-100">
+                Home Assistant Recorder is unavailable. Showing only integration-owned trip records that are still stored.
+                Underlying Recorder history is not accessed or modified.
+              </div>`
+            : nothing}
+          ${panel.tripsSource === 'integration_store' && panel.tripsRecorderAvailable
+            ? html`<div class="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-zinc-400">
+                Some results come from integration-owned trip records; Recorder history may be excluded or purged.
+              </div>`
+            : nothing}
+          ${panel.tripsTruncated
+            ? html`<div class="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
+                Historical results were truncated at the maximum sample count. Reduce the date range for complete data.
+              </div>`
+            : nothing}
+          ${panel.tripsMessage
+            ? html`<div class="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-zinc-400">${panel.tripsMessage}</div>`
+            : nothing}
+
+          ${panel.tripsLoading && panel.tripsData.length === 0
+            ? html`<div class="flex items-center justify-center gap-2 rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-8 text-xs text-zinc-400">
+                ${icon('LoaderCircle', { size: 16, className: 'animate-spin text-cyan-400' })}<span>Reading bounded Recorder history…</span>
+              </div>`
+            : panel.tripsData.length === 0
+              ? html`<div class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-6 text-center">
+                  <div class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-cyan-400">
+                    ${icon('Route', { size: 20 })}
+                  </div>
+                  <p class="text-sm font-medium text-zinc-200">No trips in this range</p>
+                  <p class="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-400">
+                    ${panel.tripsMessage ??
+                    'Try expanding the date window, selecting Everyone, or verify that your Recorder includes the mapped tracker.'}
+                  </p>
+                </div>`
+              : panel.tripsData.map((trip) => {
+                  const member = snapshot.members.find((item) => item.id === trip.memberId);
+                  const selected = trip.id === panel.tripsSelectedId;
+                  const expanded = trip.id === panel.tripsExpandedId;
+                  return html`<div
+                    class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-3.5 transition-colors ${selected
+                      ? 'border-cyan-400/50 bg-[#10161e]'
+                      : 'hover:border-white/15'}"
+                  >
+                    <button
+                      type="button"
+                      @click=${() => panel.selectTrip(trip.id)}
+                      aria-expanded=${expanded ? 'true' : 'false'}
+                      class="w-full rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                    >
+                      <div class="flex items-start justify-between gap-3">
+                        <div class="flex min-w-0 items-start gap-2.5">
+                          ${member ? memberAvatar(member, 'sm') : nothing}
+                          <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                              <span class="tabular-nums">${member?.name ?? 'Unknown'} · ${formatDayAndTime(trip.startedAtIso)}</span>
+                              ${trip.status === 'active'
+                                ? html`<span class="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">Ongoing</span>`
+                                : nothing}
+                            </div>
+                            <div class="mt-0.5 truncate text-sm font-semibold text-zinc-100">
+                              ${trip.startLabel} → ${trip.endLabel}
+                            </div>
+                            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
+                              <span class="inline-flex items-center gap-1 text-zinc-200">
+                                ${icon(movementIcon(trip.movementType), { size: 12 })}
+                                ${movementLabel(trip.movementType)}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span class="font-mono tabular-nums">${formatDistance(trip.distanceMiles, snapshot.settings.unitSystem)}</span>
+                              <span aria-hidden="true">·</span>
+                              <span class="font-mono tabular-nums">${formatDuration(Math.round(trip.durationMinutes))}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>${trip.recordedPoints} GPS points</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span class="shrink-0 text-zinc-500">
+                          ${icon(expanded ? 'ChevronUp' : 'ChevronDown', { size: 15 })}
+                        </span>
+                      </div>
+
+                      <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+                        <span>${trip.status === 'active' ? `Updated ${formatRelativeTime(trip.lastUpdatedIso)}` : `Ended ${formatClockTime(trip.endedAtIso ?? trip.lastUpdatedIso)}`}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>${trip.dataCompletenessPercent.toFixed(0)}% data completeness</span>
+                        ${trip.status === 'completed' && trip.hasEstimatedSegments
+                          ? html`<span aria-hidden="true">·</span><span class="text-amber-400">Includes GPS gap (dashed)</span>`
+                          : nothing}
+                      </div>
+                    </button>
+
+                    ${expanded
+                      ? html`<div class="mt-3 space-y-3 border-t border-white/[0.06] pt-3">
+                          <div class="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                            <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
+                              <div class="text-[11px] text-zinc-400">Distance</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums text-zinc-100">${formatDistance(trip.distanceMiles, snapshot.settings.unitSystem)}</div>
+                            </div>
+                            <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
+                              <div class="text-[11px] text-zinc-400">Duration</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums text-zinc-100">${formatDuration(Math.round(trip.durationMinutes))}</div>
+                            </div>
+                            <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
+                              <div class="text-[11px] text-zinc-400">Avg speed</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums text-zinc-100">${formatSpeed(trip.avgSpeedMph, snapshot.settings.unitSystem)}</div>
+                            </div>
+                            <div class="rounded-xl border border-white/[0.06] bg-black/50 p-2.5">
+                              <div class="text-[11px] text-zinc-400">Max speed</div>
+                              <div class="mt-1 font-mono font-semibold tabular-nums text-cyan-300">${formatSpeed(trip.maxSpeedMph, snapshot.settings.unitSystem)}</div>
+                            </div>
+                          </div>
+
+                          <div class="space-y-1 text-xs text-zinc-400">
+                            <div class="flex items-start gap-2">
+                              ${icon('MapPin', { size: 13, className: 'mt-0.5 shrink-0 text-emerald-400' })}
+                              <span>Start: ${trip.startLabel}${trip.startAddress && trip.startAddress !== trip.startLabel ? ` · ${trip.startAddress}` : ''}</span>
+                            </div>
+                            <div class="flex items-start gap-2">
+                              ${icon('Waypoints', { size: 13, className: 'mt-0.5 shrink-0 text-rose-400' })}
+                              <span>End: ${trip.endLabel}${trip.endAddress && trip.endAddress !== trip.endLabel ? ` · ${trip.endAddress}` : ''}</span>
+                            </div>
+                            <div class="text-[11px] text-zinc-500">
+                              ${trip.movementSource === 'activity_sensor'
+                                ? 'Movement type from Companion activity sensor.'
+                                : trip.movementSource === 'estimated_speed'
+                                  ? 'Movement type estimated from recorded GPS speed.'
+                                  : 'Movement type unavailable.'}
+                              ${trip.maxSpeedSource === 'native'
+                                ? ' Max speed measured by native speed sensor/attribute.'
+                                : trip.maxSpeedSource === 'estimated_gps'
+                                  ? ' Max speed estimated from sufficiently spaced GPS fixes.'
+                                  : ''}
+                            </div>
+                          </div>
+                        </div>`
+                      : nothing}
+                  </div>`;
+                })}
+
+          ${panel.tripsData.length > 0 && panel.tripsData.length < panel.tripsTotal
+            ? html`<button
+                type="button"
+                ?disabled=${panel.tripsLoading}
+                @click=${() => void panel.loadTrips(true)}
+                class="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.08] disabled:opacity-50"
+              >${panel.tripsLoading ? 'Loading…' : `Load more (${panel.tripsTotal - panel.tripsData.length} remaining)`}</button>`
+            : nothing}
         </div>
       </aside>
     </div>

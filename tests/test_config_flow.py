@@ -116,3 +116,36 @@ async def test_options_flow_requires_explicit_tile_consent(
     )
     assert result["type"] == "form"
     assert result["errors"] == {"external_tiles_consent": "external_tiles_consent_required"}
+
+
+async def test_options_flow_updates_trip_thresholds_and_visibility(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_STALE_AFTER_MINUTES: 15,
+            CONF_ALLOW_NON_ADMIN_VIEWERS: True,
+            CONF_MAP_SOURCE: "amoled",
+            "map_tile_url": "",
+            "map_attribution": "",
+            "trip_min_distance_miles": 0.5,
+            "trip_min_movement_minutes": 3,
+            "trip_stationary_minutes": 12,
+            "trip_max_accuracy_meters": 150,
+            "trip_max_gap_minutes": 45,
+            "trip_history_retention_days": "30",
+            "trip_history_visibility": "viewers",
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] == "create_entry"
+    assert config_entry.options["trip_min_distance_miles"] == 0.5
+    assert config_entry.options["trip_min_movement_minutes"] == 3
+    assert config_entry.options["trip_stationary_minutes"] == 12
+    assert config_entry.options["trip_max_accuracy_meters"] == 150
+    assert config_entry.options["trip_max_gap_minutes"] == 45
+    assert config_entry.options["trip_history_retention_days"] == "30"
+    assert config_entry.options["trip_history_visibility"] == "viewers"

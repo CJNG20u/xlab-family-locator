@@ -5,6 +5,7 @@ import type { FamilyMember, LocatorSettings } from '@/types/familyLocator';
 const mocks = vi.hoisted(() => ({
   maps: [] as any[],
   markers: [] as any[],
+  controls: [] as any[],
   workerUrl: vi.fn(),
 }));
 
@@ -20,7 +21,9 @@ vi.mock('maplibre-gl', () => {
     }
 
     listeners: Record<string, ((...args: unknown[]) => void) | undefined> = {};
-    addControl(): void {}
+    addControl(control: unknown): void {
+      mocks.controls.push(control);
+    }
     on(event: string, callback: (...args: unknown[]) => void): void {
       this.listeners[event] = callback;
     }
@@ -87,7 +90,12 @@ vi.mock('maplibre-gl', () => {
     Marker: FakeMarker,
     LngLatBounds: FakeBounds,
     NavigationControl: class {},
-    AttributionControl: class { constructor(_options?: unknown) {} },
+    AttributionControl: class {
+      options?: unknown;
+      constructor(options?: unknown) {
+        this.options = options;
+      }
+    },
     setWorkerUrl: mocks.workerUrl,
   };
 });
@@ -119,6 +127,8 @@ const settings: LocatorSettings = {
   respectHaTheme: false,
   staleAfterMinutes: 15,
   allowNonAdminViewers: false,
+  tripRetentionDays: 90,
+  tripHistoryVisibility: 'admins',
 };
 
 const member: FamilyMember = {
@@ -185,6 +195,7 @@ describe('xlab-locator-map lifecycle', () => {
     document.body.innerHTML = '';
     mocks.maps.length = 0;
     mocks.markers.length = 0;
+    mocks.controls.length = 0;
   });
 
   it('creates and destroys MapLibre and all markers', async () => {
@@ -258,3 +269,27 @@ describe('xlab-locator-map lifecycle', () => {
     element.remove();
   });
 });
+
+  it('renders one compact attribution control without duplicate credits', async () => {
+    const element = document.createElement('xlab-locator-map') as XlabLocatorMap;
+    element.settings = {
+      ...settings,
+      mapSource: 'openfreemap_dark',
+      mapStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
+      externalTilesConsent: true,
+    };
+    element.members = [member];
+    element.places = [];
+    document.body.append(element);
+    await element.updateComplete;
+
+    const attributions = mocks.controls.filter(
+      (control) => 'options' in control && control.options
+    );
+    expect(attributions).toHaveLength(1);
+    expect(attributions[0].options).toMatchObject({
+      compact: true,
+      customAttribution: undefined,
+    });
+    element.remove();
+  });

@@ -21,7 +21,7 @@ async def test_setup_creates_data_and_snapshot(
     assert snapshot["members"] == []
     assert snapshot["trips"] == []
     assert snapshot["alerts"] == []
-    assert snapshot["capabilities"]["tripHistory"] is False
+    assert snapshot["capabilities"]["tripHistory"] is True
     assert snapshot["capabilities"]["alerts"] is False
     assert snapshot["capabilities"]["safety"] is False
     assert snapshot["settings"]["mapSource"] == "amoled"

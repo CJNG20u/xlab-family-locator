@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.1.3.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls and basic settings are functional. Trip history, smart alerts, saved-place editing and SOS are intentionally marked **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.2.0.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, trip statistics, historical recorded routes and per-member trip-history permissions** are functional. Smart alerts, geofencing, saved-place editing, routing/ETA and SOS remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.1.3
+## What works in v0.2.0
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -44,12 +44,18 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Mobile bottom navigation / safe areas | ✅ | Android & iOS Companion WebViews |
 | Map source consent | ✅ | External/self-hosted tile requests require explicit opt-in; offline AMOLED is default |
 | Local map source / optional external tiles | ✅ | Offline AMOLED by default; OpenFreeMap or local raster tiles supported |
-| Trip history, routes, distance stats | 🕒 Planned v0.2.0 | Disabled in v0.1.3; no fake routes |
+| Trip detection and statistics | ✅ | Recorder-based; distance, duration, average/max speed, data completeness |
+| Historical recorded routes | ✅ | Real recorded GPS segments; Recorder gaps are disconnected and bridged with a labelled dashed line |
+| Live driving route and active trip | ✅ | Active trip distance, duration and recorded route on the map |
+| Trip history permissions | ✅ | Administrators by default; optional per-member viewer sharing and optional single-user restriction |
+| Bounded Recorder history queries | ✅ | Supported Home Assistant history APIs only; no SQL, no duplicate continuous GPS database |
+| Trip record retention and purge | ✅ | Integration-owned summaries only; deleting them does not purge Recorder |
 | Geofencing, saved places, alerts | 🕒 Planned v0.3.0 | Disabled |
 | SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
+| Routing, ETA and traffic | 🕒 Planned | ETA stays blank until a routing provider is implemented |
 | Recorder history duplication | ❌ | Not implemented by design |
 
-The interface also preserves the seven original screen layouts: Overview, Live Drive, Trips, Alerts, Places, Safety and Settings. Unfinished screens display an explicit “Planned for vX.Y.Z” notice and disabled actions.
+The interface preserves the seven original screen layouts: Overview, Live Drive, Trips, Alerts, Places, Safety and Settings. Trips and Live Drive now use real detected trips. Unfinished screens display an explicit “Planned for vX.Y.Z” notice and disabled actions.
 
 ---
 
@@ -116,10 +122,11 @@ xLab Family Locator handles sensitive family location data. Read this section be
 
 - Participant display name, role, platform, device model and entity mappings.
 - Consent timestamp.
-- Sharing state and display preferences (units, zone overlays, accuracy circles).
-- Map source configuration in the Home Assistant config entry.
+- Sharing state, trip-history sharing state and display preferences (units, zone overlays, accuracy circles).
+- Map source and trip-threshold configuration in the Home Assistant config entry.
+- Detected trip summaries and their recorded route points, bounded by the configured retention period.
 
-It does **not** store live GPS coordinates, speed or battery values in its own store. Those values are derived from the Home Assistant state machine each time an authorized client requests a snapshot. This avoids duplicating sensitive data into a second database.
+It does **not** store a continuous live GPS stream, speed or battery history. Live values are derived from the Home Assistant state machine each time an authorized client requests a snapshot. Detected trip records are a separate, bounded summary store and are not a replacement for, or a duplicate of, Home Assistant Recorder history.
 
 ### Authentication and authorization
 
@@ -129,6 +136,7 @@ It does **not** store live GPS coordinates, speed or battery values in its own s
 - Location snapshots are administrator-only by default.
 - An administrator may explicitly allow other authenticated, active HA users to view locations in the integration options.
 - Subscription updates are connection-specific and re-check authorization before every send. Revoking viewer access stops the subscription.
+- Trip history is administrator-only by default. Viewer access requires an administrator to enable it globally and per member; view history is re-checked server-side on every query.
 - No global Home Assistant event broadcasts location data.
 - No unauthenticated location HTTP endpoint exists.
 
@@ -139,7 +147,7 @@ It does **not** store live GPS coordinates, speed or battery values in its own s
 - Home Assistant’s entity and Recorder permission model is broader than this integration. Review who has administrator access to your instance.
 - Pausing sharing in xLab Family Locator hides the member from this panel. It **does not** disable the Companion app’s underlying location collection or stop the Companion app from reporting location to Home Assistant.
 - The integration does not log GPS coordinates or credentials.
-- External raster tiles are optional. When enabled, the tile provider sees the map area you view. No GPS coordinates are sent to routing or geocoding services; xLab Family Locator does not perform routing or reverse geocoding in v0.1.x.
+- External raster tiles are optional. When enabled, the tile provider sees the map area you view. No GPS coordinates are sent to routing or geocoding services; xLab Family Locator does not perform routing or reverse geocoding in v0.2.x.
 - The default AMOLED map source makes no basemap requests. All production JavaScript, CSS, fonts and the MapLibre worker are bundled locally; no external JavaScript CDN is used.
 - OpenFreeMap Dark/Light and self-hosted raster tiles require an explicit opt-in. Once enabled, the tile provider sees the map area you view. OpenStreetMap/OpenMapTiles/OpenFreeMap attribution is displayed on the map.
 - OpenFreeMap requires no API key, registration, subscription or paid plan.
@@ -160,8 +168,8 @@ Location freshness depends on the Companion app and the operating system, not on
 | Actor | Permission |
 | :--- | :--- |
 | Unauthenticated visitor | No panel data; no location endpoint |
-| Authenticated non-admin HA user | Denied by default; may be allowed read-only in options |
-| Home Assistant administrator | View + configure members, mappings and settings |
+| Authenticated non-admin HA user | Denied by default; may be allowed read-only snapshots in options. Trip history additionally requires an administrator to select viewer visibility and per-member sharing. |
+| Home Assistant administrator | View + configure members, mappings, history permissions and settings |
 | Integration unloaded | Commands fail closed with `not_found` |
 | Sharing paused member | Location, speed and zone omitted from snapshots |
 
@@ -206,9 +214,31 @@ When a member is stale, an administrator can use **Request update** on the famil
 
 ---
 
+## Trip history and Recorder
+
+Trip Intelligence reads history through Home Assistant's supported Recorder history API. The integration never executes SQL and never builds a second continuous GPS database.
+
+- Trip detection uses configurable minimum distance, minimum movement duration, stationary duration, maximum GPS accuracy and maximum sample gap.
+- The integration stores only detected trip summaries and their recorded route segments in its own local store. This is not a rolling GPS log.
+- Historical queries are bounded (maximum 365 days per request and a maximum sample count), paginated, cached briefly in memory and executed through the Recorder executor so the event loop is not blocked.
+- If Recorder is unavailable, the tracker is excluded, or history was purged, the panel reports that condition and does not fabricate past trips.
+- Trips are never exposed before a member's enrollment timestamp.
+- Trip-history visibility is administrator-only by default. An administrator may allow authorized viewers and can pause history sharing per member or restrict a member's history to one Home Assistant user.
+- Membership history is re-checked server-side on every query, just like live snapshots. Viewers cannot purge records or change permissions.
+- Recorded routes preserve Recorder gaps. Segments are disconnected, and a dashed amber bridge marks the missing interval without contributing to distance or speed statistics.
+- Historical start/end labels use historical zone or Geocoded Location states. The current address is never applied to a past trip.
+- Movement type prefers a real activity sensor. If no activity sensor exists, trip classification may use recorded GPS speed and is labelled as estimated. Live activity badges still never infer movement from speed.
+- Deleting a member removes their integration-owned trip records. Deleting trip records does not purge Home Assistant Recorder history.
+
+### Trip history retention
+
+The retention option controls how long the integration keeps its own detected trip summaries and recorded route points (30, 90, 180 or 365 days). Home Assistant Recorder retention is separate and remains under the administrator's control in the Recorder configuration.
+
+---
+
 ## Map behaviour
 
-- The prototype’s fictional street grid was removed. Production never draws invented roads or routes.
+- The prototype’s fictional street grid was removed. Production never draws invented roads or routes. Historical trip lines are recorded GPS points only.
 - The default AMOLED style is a true black canvas. Real member markers, real Home Assistant zone polygons and GPS accuracy circles are rendered.
 - OpenFreeMap Dark and Light are optional real vector street basemaps with roads, street names, buildings, parks, highways and landmarks. They are never enabled silently.
 - Street labels are rendered with increased text/halo contrast for readability on the AMOLED panel. Attribution is a single combined OpenStreetMap + OpenMapTiles + OpenFreeMap line.
@@ -216,7 +246,8 @@ When a member is stale, an administrator can use **Request update** on the famil
 - The CARTO provider was retired because it required an API key. Existing CARTO configurations migrate to OpenFreeMap Dark and require renewed consent.
 - Self-hosted XYZ raster tiles are supported for offline or private deployments.
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
-- Zones are read from real `zone.*` entities and are read-only in v0.1.3.
+- Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
+- Zones are read from real `zone.*` entities and are read-only in v0.2.0.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -294,8 +325,8 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.1.1** | Real dark street map with explicit consent, native `mobile_app` device grouping, address labels, HA unit defaults, rate-limited Request Location Update, mobile layout refinements |
 | **0.1.2** | OpenFreeMap Dark/Light vector maps, safe CARTO consent migration, map failure retry/offline recovery, provider verification |
 | **0.1.3** | Structured Companion address labels, stale-address protection, activity-only movement labels, map label contrast, single attribution, dynamic small-family map |
-| 0.2.0 | Trip detection, historical GPS routes, distance/driving statistics, optional routing/ETA providers |
-| 0.3.0 | Saved places, geofencing, arrival/departure notifications, scheduled alerts, low-battery notifications |
+| **0.2.0** | Recorder-based trip detection, historical recorded routes, distance/driving statistics, live active-trip interface, per-member history permissions, retention and purge |
+| 0.3.0 | Saved places, geofencing, arrival/departure notifications, scheduled alerts, low-battery notifications, optional routing/ETA providers |
 | 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, configurable retention, personal history deletion |
 | 0.5.0 | Optional OwnTracks integration, offline recovery where supported, experimental crash-detection research (never claimed without native sensor support) |
 | 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
@@ -303,10 +334,15 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 
 ---
 
-## Known limitations (v0.1.3)
+## Known limitations (v0.2.0)
 
-- No trip detection, route history, geofencing, alerts or SOS yet.
-- No routing, ETA, traffic or reverse geocoding. Address labels are read from the Companion geocoded-location sensor only.
+- No geofencing, alerts, SOS or crash detection yet.
+- No routing, ETA, traffic or reverse geocoding. The ETA card remains blank; address labels are read from the Companion geocoded-location sensor only.
+- Trip history depends on Home Assistant Recorder. If the tracker is excluded from Recorder, history was purged, or Recorder is unavailable, the panel says so and only shows integration-owned trip summaries that still exist.
+- Detected trips depend on GPS cadence and the configured thresholds. Short trips below the minimum distance/duration are ignored, and long GPS gaps split or end trips rather than being filled in.
+- Historical addresses come only from historical Companion Geocoded Location states. Current addresses are never applied to past trips.
+- Deleting integration-owned trip records does not delete Home Assistant Recorder history.
+- Non-admin viewer access is still all-or-nothing for live snapshots; trip history adds a separate per-member permission layer.
 - Structured city/region/country fields depend on the attributes provided by the Companion app and the device OS.
 - If the Geocoded Location sensor is disabled or lacks structured attributes, xLab falls back to the sensor state or shows “Location name unavailable”.
 - Request Location Update is best-effort: Android/iOS may delay or ignore it, especially in the background.
@@ -316,7 +352,6 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 - No end-to-end encryption.
 - Home Assistant’s Recorder may already retain device tracker history outside this integration’s control.
 - External map tiles are optional and subject to the provider’s terms and attribution requirements.
-- Non-admin viewer access is all-or-nothing for the whole family snapshot in v0.1.3; per-member viewer permissions are planned.
 
 ---
 

@@ -6,6 +6,7 @@ xLab Family Locator handles sensitive family location data. Security reports are
 
 | Version | Supported |
 | :--- | :--- |
+| 0.2.x | ✅ Security fixes |
 | 0.1.x | ✅ Security fixes |
 | < 0.1.0 | ❌ Prototype only, not supported |
 
@@ -37,7 +38,8 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 
 - Live and last-known family GPS coordinates.
 - GPS accuracy, battery, charging, activity and speed telemetry.
-- Member names, device mappings and consent records.
+- Member names, device mappings, consent records and trip-history permissions.
+- Integration-owned detected trip summaries and recorded route points.
 - Home Assistant administrator credentials and session tokens.
 - Home Assistant entity state and Recorder history.
 
@@ -45,14 +47,16 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 
 1. **Browser / Companion WebView** → authenticated Home Assistant WebSocket API.
 2. **Home Assistant backend** → integration WebSocket handlers → snapshot builder.
-3. **Integration store** → local `.storage` JSON file containing configuration only.
-4. **Home Assistant state machine / Recorder** → existing HA data, shared with other authorized HA features.
+3. **Integration store** → local `.storage` JSON files containing configuration and integration-owned trip summaries; Recorder remains the only continuous history source.
+4. **Home Assistant state machine / Recorder** → existing HA data, shared with other authorized HA features. xLab reads bounded history only through supported Recorder APIs.
 5. **Optional external tile provider** → receives map viewport tile requests only when the administrator opts in.
 
 ### In-scope threats
 
 - Unauthorized HA users reading location snapshots.
-- Non-admin users changing enrollment, mappings, sharing or settings.
+- Non-admin users changing enrollment, mappings, sharing, settings or history permissions.
+- Unauthorized trip-history access, including queries before enrollment or after history sharing is paused.
+- Viewers purging trip records or reading another member’s restricted history.
 - Subscription data continuing after permission revocation.
 - GPS data broadcast over unrestricted Home Assistant events.
 - Unauthenticated location endpoints.
@@ -70,7 +74,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Location data exposed by unrelated Home Assistant dashboards, templates, MQTT bridges, exports or the Recorder.
 - Physical access to an unlocked device.
 
-## Security controls in 0.1.x
+## Security controls in 0.2.x
 
 - Native Home Assistant authentication for every WebSocket command.
 - Server-side authorization on every command.
@@ -97,18 +101,26 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Request Location Update is administrator-only, rate-limited server-side (60 s minimum, 5/hour), and uses the native Companion notification channel.
 - Native enrollment is restricted to devices registered by the official Home Assistant `mobile_app` integration.
 - Readable addresses come from the Companion geocoded-location sensor; xLab does not reverse-geocode GPS itself.
+- Trip history uses only supported Home Assistant Recorder APIs; the integration executes no SQL and does not create a continuous duplicate GPS database.
+- Trip-history queries are server-side authorized per member. Visibility is administrator-only by default, with optional viewer visibility, per-member sharing pause and optional single-user restriction.
+- Trip history is never exposed before a member’s enrollment timestamp. Revoked viewer history returns `unauthorized` on the next query.
+- Only detected trip summaries and recorded route points are stored locally. Historical queries are bounded, paginated and executed through the Recorder executor.
+- Invalid/out-of-range coordinates, impossible speeds, inaccurate fixes and oversized gaps are rejected. Recorded gaps are never filled as recorded paths.
+- Historical addresses come only from historical Companion Geocoded Location states; current addresses are never applied to past trips.
+- Viewers cannot purge integration-owned trip records. Deleting those records does not purge Home Assistant Recorder history.
 
 ## Known limitations
 
 - **No end-to-end encryption.** Data is protected by Home Assistant authentication and transport security (HTTPS). Home Assistant administrators can read entity state, backups and Recorder data.
 - Home Assistant’s existing entity and Recorder permissions are broader than this integration. Integration-level controls cannot protect data exposed through other APIs.
 - Pausing sharing is integration-level only. It does not disable the Companion app’s location collection or reporting.
-- Non-admin viewer access is all-or-nothing for the entire snapshot in 0.1.x.
-- No per-member viewer permissions or per-member history deletion yet.
+- Non-admin viewer access is all-or-nothing for live snapshots. Trip history adds a separate per-member permission layer, but there are no per-screen viewer permissions.
+- Viewers with history access can read the member’s full retained trip range; per-user retention or per-trip redaction is not implemented.
+- Deleting integration-owned trip records does not delete Home Assistant Recorder history.
 - Request Location Update may be delayed or ignored by the Android/iOS Companion app, especially in the background.
 - Optional external map tiles reveal the viewed map area and requesting IP to OpenFreeMap or a self-hosted tile provider.
 - No security audit has been completed. v0.9.0 is reserved for an independent security audit.
-- No physical Android/iOS device testing has been performed for 0.1.x.
+- No physical Android/iOS device testing has been performed for 0.2.x.
 
 ## Deployment hardening recommendations
 
@@ -116,7 +128,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 2. Enable multi-factor authentication for administrator accounts.
 3. Keep the number of Home Assistant administrators minimal.
 4. Review HA user permissions and dashboards that expose `device_tracker`, `person` or battery entities.
-5. Configure Recorder retention and purge sensitive history if required.
+5. Configure Recorder retention and purge sensitive history if required. Purging integration-owned trip records does not purge Recorder.
 6. Protect Home Assistant backups, which include entity history and integration configuration.
 7. Use the default AMOLED map source if you do not want any external tile requests.
 8. If using external tiles, review the provider’s privacy policy and attribution requirements. Keep the default AMOLED source if no network tile requests are desired. Self-hosted tiles still require explicit consent in options.

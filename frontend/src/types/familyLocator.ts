@@ -117,6 +117,8 @@ export interface FamilyMember {
     address: SensorDescriptor;
   };
   consentAt: string;
+  historyShared?: boolean;
+  historyUserId?: string | null;
 }
 
 export interface SavedPlace {
@@ -132,6 +134,8 @@ export interface SavedPlace {
   readOnly?: boolean;
 }
 
+export type TripMovementType = 'driving' | 'walking' | 'cycling' | 'running' | 'stationary' | 'unknown';
+
 export interface TripRecord {
   id: string;
   memberId: string;
@@ -140,13 +144,21 @@ export interface TripRecord {
   endedAtIso: string | null;
   startLabel: string;
   endLabel: string;
-  startPlaceId?: string;
-  endPlaceId?: string;
+  startPlaceId?: string | null;
+  endPlaceId?: string | null;
   durationMinutes: number;
   distanceMiles: number;
-  avgSpeedMph: number;
-  maxSpeedMph: number;
+  avgSpeedMph: number | null;
+  maxSpeedMph: number | null;
   hasEstimatedSegments: boolean;
+  movementType: TripMovementType;
+  movementSource: 'activity_sensor' | 'estimated_speed' | 'unknown';
+  maxSpeedSource: 'native' | 'estimated_gps' | null;
+  recordedPoints: number;
+  dataCompletenessPercent: number;
+  startAddress: string | null;
+  endAddress: string | null;
+  lastUpdatedIso: string;
   segments: RouteSegment[];
 }
 
@@ -237,6 +249,8 @@ export interface LocatorSettings {
   respectHaTheme: boolean;
   staleAfterMinutes: number;
   allowNonAdminViewers: boolean;
+  tripRetentionDays: number;
+  tripHistoryVisibility: 'admins' | 'viewers';
 }
 
 export interface Capabilities {
@@ -391,6 +405,35 @@ export interface LocationRequestResult {
   retryAfterSeconds: number;
 }
 
+export interface TripHistoryQuery {
+  memberId?: string | null;
+  start: string;
+  end: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface TripHistoryResult {
+  trips: TripRecord[];
+  total: number;
+  totalDistanceMiles: number;
+  totalDurationMinutes: number;
+  offset: number;
+  limit: number;
+  recorderAvailable: boolean;
+  message: string | null;
+  truncated: boolean;
+  addressAvailable: boolean;
+  source: 'recorder' | 'integration_store';
+}
+
+export interface HaUser {
+  id: string;
+  name: string;
+  isAdmin: boolean;
+  isActive: boolean;
+}
+
 export interface FamilyLocatorAdapter {
   readonly origin: DataOrigin;
   getSnapshot(): Promise<FamilyLocatorSnapshot>;
@@ -404,4 +447,11 @@ export interface FamilyLocatorAdapter {
   updateSettings(patch: SettingsUpdate): Promise<void>;
   updateMapSource(patch: MapSourceUpdate): Promise<void>;
   requestLocationUpdate(memberId: string): Promise<LocationRequestResult>;
+  queryTrips(query: TripHistoryQuery): Promise<TripHistoryResult>;
+  purgeMemberTrips(memberId: string): Promise<{ removed: number }>;
+  listUsers(): Promise<HaUser[]>;
+  updateMemberHistory(
+    memberId: string,
+    patch: { history_shared?: boolean; history_user_id?: string | null }
+  ): Promise<void>;
 }

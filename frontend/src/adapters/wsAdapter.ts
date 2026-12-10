@@ -4,7 +4,10 @@ import type {
   EntityMappingUpdate,
   FamilyLocatorAdapter,
   FamilyLocatorSnapshot,
+  HaUser,
   LocationRequestResult,
+  TripHistoryQuery,
+  TripHistoryResult,
   MapSourceUpdate,
   SettingsUpdate,
 } from '@/types/familyLocator';
@@ -21,6 +24,9 @@ const COMMANDS = {
   settingsUpdate: 'xlab_family_locator/settings/update',
   mapSourceUpdate: 'xlab_family_locator/map/set_source',
   memberRequestLocation: 'xlab_family_locator/members/request_location',
+  tripsQuery: 'xlab_family_locator/trips/query',
+  tripsPurge: 'xlab_family_locator/trips/purge',
+  usersList: 'xlab_family_locator/users/list',
 } as const;
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
@@ -186,5 +192,37 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
       type: COMMANDS.memberRequestLocation,
       member_id: memberId,
     });
+  }
+
+  async queryTrips(query: TripHistoryQuery): Promise<TripHistoryResult> {
+    return this.call<TripHistoryResult>({
+      type: COMMANDS.tripsQuery,
+      member_id: query.memberId ?? null,
+      start: query.start,
+      end: query.end,
+      offset: query.offset ?? 0,
+      limit: query.limit ?? 50,
+    });
+  }
+
+  async purgeMemberTrips(memberId: string): Promise<{ removed: number }> {
+    return this.call<{ removed: number }>({
+      type: COMMANDS.tripsPurge,
+      member_id: memberId,
+    });
+  }
+
+  async listUsers(): Promise<HaUser[]> {
+    const result = await this.call<{ users: HaUser[] }>({
+      type: COMMANDS.usersList,
+    });
+    return result.users;
+  }
+
+  async updateMemberHistory(
+    memberId: string,
+    patch: { history_shared?: boolean; history_user_id?: string | null }
+  ): Promise<void> {
+    await this.call({ type: COMMANDS.memberUpdate, member_id: memberId, ...patch });
   }
 }

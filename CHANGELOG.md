@@ -4,6 +4,45 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Recorder-based **Trip Intelligence**: automatic trip detection with configurable minimum distance, minimum movement duration, stationary duration, maximum GPS accuracy and maximum sample gap.
+- Trip statistics: start/end time and place, duration, recorded distance, average/max speed with source labels, recorded GPS point count and data-completeness percentage.
+- Historical recorded routes on the map, using only real Recorder GPS points. Recorder gaps split segments and are bridged with a labelled dashed line that never counts as recorded distance.
+- Live **Trips** screen with date-range and member filters, pagination, trip detail expansion, route focus and honest Recorder availability messages.
+- Live **Live Drive** active-trip card and recorded route, including active-trip duration, distance and GPS completeness.
+- Per-member trip-history permissions: administrator-only by default, optional viewer visibility, per-member sharing pause and optional restriction to one Home Assistant user.
+- Integration-owned trip record store with configurable retention (30/90/180/365 days), member purge and configuration-entry removal cleanup.
+- `trips/query`, `trips/purge` and `users/list` authenticated WebSocket commands.
+- English and Spanish option labels for trip thresholds, retention and visibility.
+
+### Changed
+
+- Trip history reads history exclusively through supported Home Assistant Recorder APIs. No SQL is executed and no continuous GPS history database is created.
+- Historical queries are bounded to 365 days and a maximum sample count, executed in the Recorder executor, briefly cached and paginated.
+- Historical start/end labels use historical zone or historical Companion Geocoded Location states; current addresses are never applied to past trips.
+- Trip movement type prefers a real activity sensor and labels GPS-speed estimates explicitly. Live activity badges remain sensor-only.
+- Deleting integration-owned trip records explicitly does not purge Home Assistant Recorder history.
+- Trips and Live Drive are now functional screens; Alerts, Places editing, Safety/SOS and routing/ETA remain visibly planned and disabled.
+- Duplicate OpenFreeMap credits were removed by relying on one compact MapLibre attribution control fed by TileJSON/source attribution.
+- Version bumped to 0.2.0.
+
+### Security
+
+- Trip-history queries enforce server-side per-member authorization and fail closed after unload.
+- Trip history is never exposed before a member’s enrollment timestamp.
+- Viewers cannot purge trip records, change permissions or query members whose history sharing is paused.
+- GPS samples are validated and clamped; invalid coordinates, impossible speeds and inaccurate fixes are rejected.
+- Historical route gaps are never presented as recorded paths.
+- No new external services, telemetry, analytics or tracking were added.
+
+### Tests
+
+- Backend: 82 tests, including trip detection thresholds, active/completed trips, GPS gaps, invalid samples, historical address handling, Recorder unavailability, trip-store retention and purge, and history authorization/revocation.
+- Frontend: 28 tests, including trip history rendering, WS history commands, route-gap map lifecycle and single-attribution behavior.
+
 ## [0.1.3] - 2026-12-10
 
 ### Added

@@ -99,12 +99,13 @@ describe('xlab-family-locator-panel', () => {
     ).not.toBeNull();
   });
 
-  it('marks unfinished screens as planned instead of simulating features', async () => {
+  it('renders real trip history while keeping unfinished screens planned', async () => {
     panel = await mount();
     panel.navigate('trips');
-    await panel.updateComplete;
-    expect(text(panel)).toContain('Planned for v0.2.0');
-    expect(text(panel)).toContain('No trips recorded');
+    await vi.waitFor(() => expect(text(panel)).toContain('Ongoing'));
+    expect(text(panel)).toContain('Trip History');
+    expect(text(panel)).toContain('Demo Depot');
+    expect(text(panel)).toContain('Recorded GPS');
 
     panel.navigate('alerts');
     await panel.updateComplete;

@@ -499,6 +499,60 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                     <div class="text-[11px] text-zinc-500">
                       Consent recorded ${formatRelativeTime(member.consentAt)} · ${member.batteryEntityId ? 'battery mapped' : 'no battery sensor'} · ${member.activityEntityId ? 'activity mapped' : 'no activity sensor'} · ${member.speedEntityId ? 'speed mapped' : 'no speed sensor'}${member.addressEntityId ? ' · address mapped' : ''}
                     </div>
+                    ${canConfigure
+                      ? html`<div class="space-y-2.5 rounded-xl border border-white/10 bg-black/40 p-3">
+                          <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <div class="text-xs font-medium text-zinc-200">Trip history sharing</div>
+                              <div class="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+                                Detected trip summaries and recorded routes. ${snapshot.settings.tripHistoryVisibility === 'viewers'
+                                  ? 'Authorized viewers with sharing enabled can read this member’s history.'
+                                  : 'Only administrators can read trip history while visibility is set to administrators.'}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked=${member.historyShared !== false ? 'true' : 'false'}
+                              aria-label=${`History sharing for ${member.name}`}
+                              @click=${() => void panel.updateMemberHistory(member.id, { history_shared: member.historyShared === false })}
+                              class="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${member.historyShared !== false
+                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                                : 'border-white/10 bg-zinc-900 text-zinc-400'}"
+                            >${icon(member.historyShared !== false ? 'History' : 'Lock', { size: 13 })}<span>${member.historyShared !== false ? 'Shared' : 'Paused'}</span></button>
+                          </div>
+                          <label class="block text-[11px] text-zinc-400">
+                            Restrict this member’s history to one optional Home Assistant user
+                            <select
+                              class="mt-1 w-full rounded-lg border border-white/15 bg-[#0b0e12] px-2.5 py-1.5 text-xs text-zinc-100"
+                              @change=${(event: Event) => {
+                                const value = (event.target as HTMLSelectElement).value;
+                                void panel.updateMemberHistory(member.id, {
+                                  history_user_id: value === '' ? null : value,
+                                });
+                              }}
+                            >
+                              <option value="" ?selected=${!member.historyUserId}>
+                                ${snapshot.settings.tripHistoryVisibility === 'viewers' ? 'All authorized viewers' : 'Administrators only'}
+                              </option>
+                              ${panel.haUsers.map(
+                                (user) => html`<option value=${user.id} ?selected=${member.historyUserId === user.id}>
+                                  ${user.name}${user.isAdmin ? ' (admin)' : ''}
+                                </option>`
+                              )}
+                            </select>
+                          </label>
+                          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+                            <span class="text-[11px] text-zinc-500">Deleting these records does not purge Home Assistant Recorder history.</span>
+                            ${panel.pendingPurgeMemberId === member.id
+                              ? html`<span class="flex items-center gap-2">
+                                  <button type="button" class="min-h-[32px] rounded-lg border border-white/10 px-2.5 text-[11px] text-zinc-300" @click=${() => (panel.pendingPurgeMemberId = null)}>Cancel</button>
+                                  <button type="button" class="min-h-[32px] rounded-lg bg-rose-600 px-2.5 text-[11px] font-semibold text-white" @click=${() => void panel.purgeMemberTrips(member.id)}>Delete trip records</button>
+                                </span>`
+                              : html`<button type="button" class="min-h-[32px] rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 text-[11px] text-rose-200 hover:bg-rose-500/20" @click=${() => (panel.pendingPurgeMemberId = member.id)}>Delete trip records</button>`}
+                          </div>
+                        </div>`
+                      : nothing}
                     ${!member.addressEntityId
                       ? html`<div class="text-[11px] leading-relaxed text-amber-400/90">
                           No Geocoded Location sensor found. Enable it in the Companion app: Settings → Companion app → Manage Sensors (Android) or Sensors (iOS) → Geocoded Location.

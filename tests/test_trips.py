@@ -1,0 +1,248 @@
+"""Synthetic trip detection and statistics tests."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from custom_components.xlab_family_locator.trips import (
+    TripSample,
+    TripSettings,
+    detect_trips,
+)
+
+START = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
+
+
+def settings(**overrides: float) -> TripSettings:
+    data = {
+        "min_distance_miles": 0.2,
+        "min_movement_minutes": 2,
+        "stationary_minutes": 8,
+        "max_accuracy_meters": 100,
+        "max_gap_minutes": 30,
+    }
+    data.update(overrides)
+    return TripSettings(**data)  # type: ignore[arg-type]
+
+
+def moving_samples(
+    *,
+    count: int = 10,
+    minutes: int = 2,
+    activity: str = "in_vehicle",
+    speed: float | None = 30.0,
+    accuracy: float = 10.0,
+    lat: float = 45.5,
+    lng: float = -122.6,
+    lng_step: float = 0.003,
+    start: datetime = START,
+) -> list[TripSample]:
+    return [
+        TripSample(
+            timestamp=start + timedelta(minutes=minutes * index),
+            lat=lat,
+            lng=lng + lng_step * index,
+            accuracy_m=accuracy,
+            speed_mph=speed,
+            speed_source="device_tracker" if speed is not None else None,
+            activity=activity,
+        )
+        for index in range(count)
+    ]
+
+
+def test_driving_trip_start_end_stats_and_route() -> None:
+    samples = moving_samples()
+    # Add a stationary tail to close the trip.
+    last = samples[-1]
+    for index in range(1, 6):
+        samples.append(
+            TripSample(
+                timestamp=last.timestamp + timedelta(minutes=2 * index),
+                lat=last.lat,
+                lng=last.lng,
+                accuracy_m=8,
+                speed_mph=0,
+                speed_source="device_tracker",
+                activity="still",
+            )
+        )
+    trips = detect_trips(
+        "member_1",
+        samples,
+        settings(),
+        now=last.timestamp + timedelta(minutes=20),
+    )
+
+    assert len(trips) == 1
+    trip = trips[0]
+    assert trip.status == "completed"
+    assert trip.movement_type == "driving"
+    assert trip.movement_source == "activity_sensor"
+    assert trip.distance_miles > 0.2
+    assert trip.duration_minutes >= 18
+    assert trip.avg_speed_mph is not None
+    assert trip.max_speed_mph == 30.0
+    assert trip.max_speed_source == "native"
+    assert trip.recorded_points >= 10
+    assert len(trip.segments) == 1
+    assert len(trip.segments[0].coordinates) >= 10
+    assert trip.start_label == "Recorded location"
+    assert trip.end_label == "Recorded location"
+
+
+def test_ongoing_trip_is_active() -> None:
+    samples = moving_samples(count=8)
+    trips = detect_trips(
+        "member_1",
+        samples,
+        settings(),
+        now=samples[-1].timestamp + timedelta(minutes=2),
+    )
+    assert len(trips) == 1
+    assert trips[0].status == "active"
+    assert trips[0].ended_at is None
+
+
+def test_walking_trip_classified_from_activity() -> None:
+    samples = moving_samples(count=12, minutes=3, activity="walking", speed=3.2, lng_step=0.0008)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_type == "walking"
+    assert trips[0].movement_source == "activity_sensor"
+
+
+def test_running_and_cycling_are_preserved() -> None:
+    for activity, expected in (
+        ("running", "running"),
+        ("on_bicycle", "cycling"),
+    ):
+        samples = moving_samples(
+            count=12,
+            minutes=2,
+            activity=activity,
+            speed=12,
+            lng_step=0.0015,
+        )
+        trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+        assert trips
+        assert trips[0].movement_type == expected
+
+
+def test_missing_speed_uses_labelled_gps_estimate() -> None:
+    samples = moving_samples(count=12, speed=None, activity="in_vehicle")
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].max_speed_source == "estimated_gps"
+    assert trips[0].max_speed_mph is not None
+
+
+def test_stationary_gps_drift_does_not_create_trip() -> None:
+    samples = [
+        TripSample(
+            timestamp=START + timedelta(minutes=index * 2),
+            lat=45.5 + (0.00001 if index % 2 else -0.00001),
+            lng=-122.6 + (0.00001 if index % 3 else -0.00001),
+            accuracy_m=30,
+            speed_mph=0,
+            speed_source="device_tracker",
+            activity="still",
+        )
+        for index in range(20)
+    ]
+    assert detect_trips("member_1", samples, settings(), now=samples[-1].timestamp) == []
+
+
+def test_invalid_and_impossible_gps_samples_are_rejected() -> None:
+    samples = moving_samples(count=4)
+    invalid = TripSample(
+        timestamp=samples[2].timestamp + timedelta(seconds=10),
+        lat=200,
+        lng=999,
+        accuracy_m=5,
+        speed_mph=10,
+        speed_source="device_tracker",
+        activity="in_vehicle",
+    )
+    spike = TripSample(
+        timestamp=samples[2].timestamp + timedelta(minutes=1),
+        lat=45.5,
+        lng=-100.0,
+        accuracy_m=5,
+        speed_mph=100,
+        speed_source="device_tracker",
+        activity="in_vehicle",
+    )
+    trips = detect_trips(
+        "member_1",
+        [samples[0], samples[1], invalid, spike, samples[2], samples[3]],
+        settings(),
+        now=samples[-1].timestamp,
+    )
+    assert trips
+    assert all(
+        point[0] > -130 and point[0] < -120
+        for trip in trips
+        for segment in trip.segments
+        for point in segment.coordinates
+    )
+
+
+def test_route_gap_is_disconnected_and_reduces_completeness() -> None:
+    first = moving_samples(count=6, lng_step=0.003)
+    last = first[-1]
+    second = [
+        TripSample(
+            timestamp=last.timestamp + timedelta(minutes=12 + index * 2),
+            lat=last.lat,
+            lng=last.lng + 0.003 * (index + 1),
+            accuracy_m=10,
+            speed_mph=30,
+            speed_source="device_tracker",
+            activity="in_vehicle",
+        )
+        for index in range(6)
+    ]
+    samples = first + second
+    trips = detect_trips(
+        "member_1", samples, settings(max_gap_minutes=30), now=samples[-1].timestamp
+    )
+    assert trips
+    trip = trips[0]
+    assert len(trip.segments) == 2
+    assert trip.has_estimated_segments is True
+    assert trip.to_payload()["hasEstimatedSegments"] is True
+    assert trip.data_completeness_percent < 100
+
+
+def test_long_gap_ends_trip() -> None:
+    first = moving_samples(count=6)
+    last = first[-1]
+    later = [
+        TripSample(
+            timestamp=last.timestamp + timedelta(minutes=60 + index * 2),
+            lat=last.lat,
+            lng=last.lng + 0.003 * (index + 1),
+            accuracy_m=10,
+            speed_mph=30,
+            speed_source="device_tracker",
+            activity="in_vehicle",
+        )
+        for index in range(4)
+    ]
+    samples = first + later
+    trips = detect_trips(
+        "member_1", samples, settings(max_gap_minutes=30), now=samples[-1].timestamp
+    )
+    assert len(trips) == 2
+    assert trips[0].status == "completed"
+    assert trips[0].ended_at is not None
+    assert trips[1].status == "active"
+
+
+def test_no_movement_activity_unknown_does_not_claim_driving() -> None:
+    samples = moving_samples(count=10, activity="unknown", speed=None)
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].movement_source == "estimated_speed"
+    assert trips[0].movement_type in ("driving", "walking", "cycling", "unknown")

@@ -17,6 +17,13 @@ from .const import (
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     CONF_STALE_AFTER_MINUTES,
+    CONF_TRIP_HISTORY_VISIBILITY,
+    CONF_TRIP_MAX_ACCURACY_METERS,
+    CONF_TRIP_MAX_GAP_MINUTES,
+    CONF_TRIP_MIN_DISTANCE_MILES,
+    CONF_TRIP_MIN_MOVEMENT_MINUTES,
+    CONF_TRIP_RETENTION_DAYS,
+    CONF_TRIP_STATIONARY_MINUTES,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
     DEFAULT_EXTERNAL_TILES_CONSENT,
     DEFAULT_MAP_ATTRIBUTION,
@@ -24,6 +31,13 @@ from .const import (
     DEFAULT_MAP_TILE_URL,
     DEFAULT_OPTIONS,
     DEFAULT_STALE_AFTER_MINUTES,
+    DEFAULT_TRIP_HISTORY_VISIBILITY,
+    DEFAULT_TRIP_MAX_ACCURACY_METERS,
+    DEFAULT_TRIP_MAX_GAP_MINUTES,
+    DEFAULT_TRIP_MIN_DISTANCE_MILES,
+    DEFAULT_TRIP_MIN_MOVEMENT_MINUTES,
+    DEFAULT_TRIP_RETENTION_DAYS,
+    DEFAULT_TRIP_STATIONARY_MINUTES,
     DOMAIN,
     MAP_SOURCE_AMOLED,
     MAP_SOURCE_OPENFREEMAP_DARK,
@@ -31,7 +45,22 @@ from .const import (
     MAX_STALE_AFTER_MINUTES,
     MIN_STALE_AFTER_MINUTES,
     NAME,
+    TRIP_RETENTION_DAYS_OPTIONS,
 )
+
+
+def _number_selector(
+    *, minimum: float, maximum: float, step: float, unit: str
+) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum,
+            max=maximum,
+            step=step,
+            mode=selector.NumberSelectorMode.BOX,
+            unit_of_measurement=unit,
+        )
+    )
 
 
 def _options_schema(options: dict[str, Any]) -> vol.Schema:
@@ -40,14 +69,8 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             vol.Optional(
                 CONF_STALE_AFTER_MINUTES,
                 default=options.get(CONF_STALE_AFTER_MINUTES, DEFAULT_STALE_AFTER_MINUTES),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=MIN_STALE_AFTER_MINUTES,
-                    max=MAX_STALE_AFTER_MINUTES,
-                    step=1,
-                    mode=selector.NumberSelectorMode.BOX,
-                    unit_of_measurement="min",
-                )
+            ): _number_selector(
+                minimum=MIN_STALE_AFTER_MINUTES, maximum=MAX_STALE_AFTER_MINUTES, step=1, unit="min"
             ),
             vol.Optional(
                 CONF_ALLOW_NON_ADMIN_VIEWERS,
@@ -83,9 +106,7 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                 CONF_MAP_TILE_URL,
                 default=options.get(CONF_MAP_TILE_URL, DEFAULT_MAP_TILE_URL),
             ): selector.TextSelector(
-                selector.TextSelectorConfig(
-                    type=selector.TextSelectorType.URL,
-                )
+                selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
             ),
             vol.Optional(
                 CONF_MAP_ATTRIBUTION,
@@ -95,6 +116,56 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                 CONF_EXTERNAL_TILES_CONSENT,
                 default=options.get(CONF_EXTERNAL_TILES_CONSENT, DEFAULT_EXTERNAL_TILES_CONSENT),
             ): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_TRIP_MIN_DISTANCE_MILES,
+                default=options.get(CONF_TRIP_MIN_DISTANCE_MILES, DEFAULT_TRIP_MIN_DISTANCE_MILES),
+            ): _number_selector(minimum=0.02, maximum=25, step=0.01, unit="mi"),
+            vol.Optional(
+                CONF_TRIP_MIN_MOVEMENT_MINUTES,
+                default=options.get(
+                    CONF_TRIP_MIN_MOVEMENT_MINUTES,
+                    DEFAULT_TRIP_MIN_MOVEMENT_MINUTES,
+                ),
+            ): _number_selector(minimum=0.5, maximum=120, step=0.5, unit="min"),
+            vol.Optional(
+                CONF_TRIP_STATIONARY_MINUTES,
+                default=options.get(CONF_TRIP_STATIONARY_MINUTES, DEFAULT_TRIP_STATIONARY_MINUTES),
+            ): _number_selector(minimum=1, maximum=240, step=1, unit="min"),
+            vol.Optional(
+                CONF_TRIP_MAX_ACCURACY_METERS,
+                default=options.get(
+                    CONF_TRIP_MAX_ACCURACY_METERS,
+                    DEFAULT_TRIP_MAX_ACCURACY_METERS,
+                ),
+            ): _number_selector(minimum=10, maximum=1000, step=5, unit="m"),
+            vol.Optional(
+                CONF_TRIP_MAX_GAP_MINUTES,
+                default=options.get(CONF_TRIP_MAX_GAP_MINUTES, DEFAULT_TRIP_MAX_GAP_MINUTES),
+            ): _number_selector(minimum=2, maximum=240, step=1, unit="min"),
+            vol.Optional(
+                CONF_TRIP_RETENTION_DAYS,
+                default=str(options.get(CONF_TRIP_RETENTION_DAYS, DEFAULT_TRIP_RETENTION_DAYS)),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[str(days) for days in TRIP_RETENTION_DAYS_OPTIONS],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
+                CONF_TRIP_HISTORY_VISIBILITY,
+                default=options.get(CONF_TRIP_HISTORY_VISIBILITY, DEFAULT_TRIP_HISTORY_VISIBILITY),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value="admins", label="Administrators only"),
+                        selector.SelectOptionDict(
+                            value="viewers",
+                            label="All authorized viewers with member history sharing",
+                        ),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
         }
     )
 
@@ -133,14 +204,11 @@ class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Optional(
                     CONF_STALE_AFTER_MINUTES,
                     default=DEFAULT_STALE_AFTER_MINUTES,
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=MIN_STALE_AFTER_MINUTES,
-                        max=MAX_STALE_AFTER_MINUTES,
-                        step=1,
-                        mode=selector.NumberSelectorMode.BOX,
-                        unit_of_measurement="min",
-                    )
+                ): _number_selector(
+                    minimum=MIN_STALE_AFTER_MINUTES,
+                    maximum=MAX_STALE_AFTER_MINUTES,
+                    step=1,
+                    unit="min",
                 ),
                 vol.Optional(
                     CONF_ALLOW_NON_ADMIN_VIEWERS,
@@ -162,7 +230,7 @@ class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class XLabFamilyLocatorOptionsFlow(OptionsFlow):
-    """Edit privacy, freshness and map source options."""
+    """Edit privacy, freshness, map and trip options."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Manage integration options."""

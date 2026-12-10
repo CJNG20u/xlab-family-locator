@@ -23,12 +23,16 @@ from .const import (
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     CONF_STALE_AFTER_MINUTES,
+    CONF_TRIP_HISTORY_VISIBILITY,
+    CONF_TRIP_RETENTION_DAYS,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
     DEFAULT_EXTERNAL_TILES_CONSENT,
     DEFAULT_MAP_ATTRIBUTION,
     DEFAULT_MAP_SOURCE,
     DEFAULT_MAP_TILE_URL,
     DEFAULT_STALE_AFTER_MINUTES,
+    DEFAULT_TRIP_HISTORY_VISIBILITY,
+    DEFAULT_TRIP_RETENTION_DAYS,
     DEFAULT_UNIT_SYSTEM,
     DOMAIN,
     LEGACY_MAP_SOURCE_CARTO,
@@ -36,6 +40,7 @@ from .const import (
     MAP_SOURCE_OPENFREEMAP_DARK,
     OPENFREEMAP_ATTRIBUTION,
     OPENFREEMAP_STYLE_URLS,
+    TRIP_HISTORY_VISIBILITIES,
     VERSION,
 )
 from .models import MemberConfig
@@ -341,20 +346,8 @@ def _parse_address_location(value: object) -> tuple[float, float] | None:
     return None
 
 
-def address_from_state(
-    state: State | None,
-    *,
-    now: datetime,
-    stale_after_minutes: int,
-    signal_quality: str,
-    current_location: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Parse the Companion geocoded-location sensor into structured fields.
-
-    Android lowercases attribute keys and replaces spaces with underscores;
-    iOS-style CamelCase keys are normalized as well. A stale address is never
-    exposed as current.
-    """
+def structured_address(state: State | None) -> dict[str, Any]:
+    """Parse native Companion address attributes without freshness checks."""
     result: dict[str, Any] = {
         "entity": state,
         "label": None,
@@ -365,8 +358,8 @@ def address_from_state(
         "postalCode": None,
         "placeName": None,
         "updatedIso": None,
-        "stale": False,
         "status": "not_mapped",
+        "_location": None,
     }
     if state is None:
         return result
@@ -406,6 +399,35 @@ def address_from_state(
     if display is None:
         display = _clean_address_value(state.state, 160)
 
+    result.update(
+        {
+            "label": display,
+            "street": street,
+            "city": city,
+            "region": region,
+            "country": country,
+            "postalCode": postal_code,
+            "placeName": place_name,
+            "_location": address_location,
+        }
+    )
+    return result
+
+
+def address_from_state(
+    state: State | None,
+    *,
+    now: datetime,
+    stale_after_minutes: int,
+    signal_quality: str,
+    current_location: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return a structured address only when it is current for this location."""
+    parsed = structured_address(state)
+    if state is None or parsed["status"] != "available":
+        return {**parsed, "stale": False}
+
+    address_location = parsed["_location"]
     age_seconds = _state_age_seconds(state, now)
     age_fresh = age_seconds <= stale_after_minutes * 60
     location_matches = True
@@ -425,19 +447,13 @@ def address_from_state(
         fresh = signal_quality == "live" and location_matches
     else:
         fresh = signal_quality == "live" and age_fresh
-    result.update(
-        {
-            "label": display if fresh else None,
-            "street": street if fresh else None,
-            "city": city,
-            "region": region,
-            "country": country,
-            "postalCode": postal_code,
-            "placeName": place_name,
-            "stale": bool(display and not fresh),
-        }
-    )
-    return result
+
+    return {
+        **parsed,
+        "label": parsed["label"] if fresh else None,
+        "street": parsed["street"] if fresh else None,
+        "stale": bool(parsed["label"] and not fresh),
+    }
 
 
 def member_payload(
@@ -588,6 +604,8 @@ def member_payload(
         "speedEntityId": member.speed_entity_id,
         "addressEntityId": address_entity_id,
         "deviceId": member.device_id,
+        "historyShared": member.history_shared,
+        "historyUserId": member.history_user_id,
         "entityChangeable": False,
         "deviceState": None if tracker is None else tracker.state,
         "entityStatus": _entity_status(tracker),
@@ -734,6 +752,14 @@ def build_snapshot(
             "respectHaTheme": False,
             "staleAfterMinutes": stale_after,
             "allowNonAdminViewers": allow_non_admin,
+            "tripRetentionDays": int(
+                options.get(CONF_TRIP_RETENTION_DAYS, DEFAULT_TRIP_RETENTION_DAYS)
+            ),
+            "tripHistoryVisibility": (
+                str(options.get(CONF_TRIP_HISTORY_VISIBILITY))
+                if options.get(CONF_TRIP_HISTORY_VISIBILITY) in TRIP_HISTORY_VISIBILITIES
+                else DEFAULT_TRIP_HISTORY_VISIBILITY
+            ),
         },
         "capabilities": dict(CAPABILITIES),
         "viewer": {
@@ -745,6 +771,6 @@ def build_snapshot(
             "domain": DOMAIN,
             "version": VERSION,
             "staleAfterMinutes": stale_after,
-            "recorderHistory": False,
+            "recorderHistory": "recorder" in hass.config.components,
         },
     }

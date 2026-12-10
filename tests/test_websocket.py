@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from custom_components.xlab_family_locator.const import (
     CONF_ALLOW_NON_ADMIN_VIEWERS,
+    CONF_TRIP_HISTORY_VISIBILITY,
     DOMAIN,
     WS_GET_SNAPSHOT,
     WS_MEMBER_ADD,
     WS_MEMBER_REMOVE,
     WS_MEMBER_SET_SHARING,
     WS_SUBSCRIBE,
+    WS_TRIPS_PURGE,
+    WS_TRIPS_QUERY,
+    WS_USERS_LIST,
 )
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -277,5 +281,141 @@ async def test_non_admin_cannot_request_location(
         }
     )
     result = await client.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "unauthorized"
+
+
+async def test_trip_history_is_admin_only_until_explicitly_shared(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    add_phone_states(hass)
+    admin = await hass_ws_client(hass)
+    await admin.send_json({"id": 70, **MEMBER_ADD})
+    member_id = (await admin.receive_json())["result"]["memberId"]
+
+    query = {
+        "type": WS_TRIPS_QUERY,
+        "member_id": member_id,
+        "start": "2026-01-01T00:00:00+00:00",
+        "end": "2026-12-31T00:00:00+00:00",
+    }
+
+    # Default visibility is administrators only, even with viewers allowed.
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={**config_entry.options, CONF_ALLOW_NON_ADMIN_VIEWERS: True},
+    )
+    await hass.async_block_till_done()
+    viewer = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await viewer.send_json({"id": 71, **query})
+    result = await viewer.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "unauthorized"
+
+    # Admin can query and receives an honest Recorder availability report.
+    await admin.send_json({"id": 72, **query})
+    result = await admin.receive_json()
+    assert result["success"] is True
+    assert result["result"]["trips"] == []
+    assert result["result"]["recorderAvailable"] is False
+    assert "Recorder" in (result["result"]["message"] or "")
+
+    # Explicit viewer visibility plus member history sharing grants access.
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            **config_entry.options,
+            CONF_ALLOW_NON_ADMIN_VIEWERS: True,
+            CONF_TRIP_HISTORY_VISIBILITY: "viewers",
+        },
+    )
+    await hass.async_block_till_done()
+    await viewer.send_json({"id": 73, **query})
+    result = await viewer.receive_json()
+    assert result["success"] is True
+
+    # Pausing member history sharing revokes viewer history immediately.
+    await admin.send_json(
+        {
+            "id": 74,
+            "type": "xlab_family_locator/members/update",
+            "member_id": member_id,
+            "history_shared": False,
+        }
+    )
+    result = await admin.receive_json()
+    assert result["success"] is True
+
+    await viewer.send_json({"id": 75, **query})
+    result = await viewer.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "unauthorized"
+
+    # Viewers can never purge integration-owned trip records.
+    await viewer.send_json({"id": 76, "type": WS_TRIPS_PURGE, "member_id": member_id})
+    result = await viewer.receive_json()
+    assert result["success"] is False
+    assert result["error"]["code"] == "unauthorized"
+
+    # User listing for participant self-history mapping is admin-only.
+    await admin.send_json({"id": 77, "type": WS_USERS_LIST})
+    result = await admin.receive_json()
+    assert result["success"] is True
+    assert result["result"]["users"]
+
+
+async def test_member_history_can_be_restricted_to_one_viewer(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+    hass_read_only_user,
+) -> None:
+    add_phone_states(hass)
+    admin = await hass_ws_client(hass)
+    await admin.send_json({"id": 80, **MEMBER_ADD})
+    member_id = (await admin.receive_json())["result"]["memberId"]
+
+    viewer_user = hass_read_only_user
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={**config_entry.options, CONF_ALLOW_NON_ADMIN_VIEWERS: True},
+    )
+    await hass.async_block_till_done()
+    await admin.send_json(
+        {
+            "id": 81,
+            "type": "xlab_family_locator/members/update",
+            "member_id": member_id,
+            "history_user_id": viewer_user.id,
+        }
+    )
+    assert (await admin.receive_json())["success"] is True
+
+    query = {
+        "type": WS_TRIPS_QUERY,
+        "member_id": member_id,
+        "start": "2026-01-01T00:00:00+00:00",
+        "end": "2026-12-31T00:00:00+00:00",
+    }
+    viewer = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await viewer.send_json({"id": 82, **query})
+    assert (await viewer.receive_json())["success"] is True
+
+    # Point the restriction at a different user and access is revoked.
+    await admin.send_json(
+        {
+            "id": 83,
+            "type": "xlab_family_locator/members/update",
+            "member_id": member_id,
+            "history_user_id": "someone_else",
+        }
+    )
+    assert (await admin.receive_json())["success"] is True
+    await viewer.send_json({"id": 84, **query})
+    result = await viewer.receive_json()
     assert result["success"] is False
     assert result["error"]["code"] == "unauthorized"

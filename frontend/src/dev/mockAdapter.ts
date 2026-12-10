@@ -8,6 +8,9 @@
 
 import type {
   AddFamilyMemberInput,
+  HaUser,
+  TripHistoryQuery,
+  TripHistoryResult,
   EntityDiscovery,
   EntityMappingUpdate,
   FamilyLocatorAdapter,
@@ -151,7 +154,33 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         consentAt: now(),
       },
     ],
-    trips: [],
+    trips: [
+      {
+        id: 'trip_demo_active',
+        memberId: 'demo_member_1',
+        status: 'active',
+        startedAtIso: new Date(Date.now() - 18 * 60000).toISOString(),
+        endedAtIso: null,
+        startLabel: 'Demo Depot',
+        endLabel: 'In progress',
+        startPlaceId: null,
+        endPlaceId: null,
+        durationMinutes: 18,
+        distanceMiles: 3.2,
+        avgSpeedMph: 22,
+        maxSpeedMph: 41,
+        maxSpeedSource: 'native',
+        movementType: 'driving',
+        movementSource: 'activity_sensor',
+        recordedPoints: 12,
+        dataCompletenessPercent: 92,
+        startAddress: '1 Demo Street',
+        endAddress: null,
+        lastUpdatedIso: now(),
+        hasEstimatedSegments: false,
+        segments: [{ id: 'demo_seg_active', source: 'recorded_gps', coordinates: [[0.0006,0.0004],[0.0011,0.0006],[0.0015,0.0009],[0.002,0.0012]] }],
+      },
+    ],
     alerts: [],
     places: [
       {
@@ -198,6 +227,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       respectHaTheme: false,
       staleAfterMinutes: 15,
       allowNonAdminViewers: false,
+      tripRetentionDays: 90,
+      tripHistoryVisibility: 'admins',
     },
     capabilities: {
       liveLocations: true,
@@ -221,7 +252,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.1.0-dev', staleAfterMinutes: 15, recorderHistory: false },
+    integration: { domain: 'xlab_family_locator', version: '0.1.0-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -436,5 +467,45 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
 
   async requestLocationUpdate(memberId: string): Promise<LocationRequestResult> {
     return { requested: true, memberId, retryAfterSeconds: 60 };
+  }
+
+  async queryTrips(_query: TripHistoryQuery): Promise<TripHistoryResult> {
+    const active = this.snapshot.trips.find((trip) => trip.status === 'active') ?? null;
+    const trips = active ? [active] : [];
+    return {
+      trips,
+      total: trips.length,
+      totalDistanceMiles: trips.reduce((total, trip) => total + trip.distanceMiles, 0),
+      totalDurationMinutes: trips.reduce((total, trip) => total + trip.durationMinutes, 0),
+      offset: 0,
+      limit: 50,
+      recorderAvailable: true,
+      message: null,
+      truncated: false,
+      addressAvailable: true,
+      source: 'recorder',
+    };
+  }
+
+  async purgeMemberTrips(memberId: string): Promise<{ removed: number }> {
+    const before = this.snapshot.trips.length;
+    this.snapshot.trips = this.snapshot.trips.filter((trip) => trip.memberId !== memberId);
+    this.emit();
+    return { removed: before - this.snapshot.trips.length };
+  }
+
+  async listUsers(): Promise<HaUser[]> {
+    return [{ id: 'demo_user', name: 'Demo User', isAdmin: true, isActive: true }];
+  }
+
+  async updateMemberHistory(
+    memberId: string,
+    patch: { history_shared?: boolean; history_user_id?: string | null }
+  ): Promise<void> {
+    const member = this.snapshot.members.find((item) => item.id === memberId);
+    if (!member) throw new Error('Member not found');
+    if (patch.history_shared !== undefined) member.historyShared = patch.history_shared;
+    if (patch.history_user_id !== undefined) member.historyUserId = patch.history_user_id;
+    this.emit();
   }
 }

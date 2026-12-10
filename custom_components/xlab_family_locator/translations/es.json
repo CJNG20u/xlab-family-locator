@@ -26,7 +26,14 @@
           "map_source": "Fuente del mapa",
           "map_tile_url": "Plantilla de URL de teselas ráster locales",
           "map_attribution": "Texto de atribución del mapa",
-          "external_tiles_consent": "Permitir solicitudes de teselas de mapa por red (OpenFreeMap o URL autoalojada)"
+          "external_tiles_consent": "Permitir solicitudes de teselas de mapa por red (OpenFreeMap o URL autoalojada)",
+          "trip_min_distance_miles": "Distancia mínima del viaje (millas)",
+          "trip_min_movement_minutes": "Duración mínima de movimiento (minutos)",
+          "trip_stationary_minutes": "Tiempo detenido antes de finalizar un viaje (minutos)",
+          "trip_max_accuracy_meters": "Precisión GPS máxima aceptable (metros)",
+          "trip_max_gap_minutes": "Separación máxima entre muestras GPS (minutos)",
+          "trip_history_retention_days": "Retención del historial de viajes de la integración",
+          "trip_history_visibility": "Visibilidad del historial de viajes"
         }
       }
     },

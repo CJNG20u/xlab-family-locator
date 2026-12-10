@@ -90,7 +90,7 @@ The original AI Studio React prototype is preserved in Git history under the tag
 - `members` contains only explicitly enrolled participants.
 - `places` contains real `zone.*` entities, read-only.
 - `members` may include native Companion device IDs and geocoded-address sensor mappings. Old stored members remain valid without these fields.
-- `trips` and `alerts` are empty arrays in v0.1.x. Never fill them with demonstration data.
+- `trips` contains only currently active detected trips in v0.2.x. Completed and historical trips are queried separately through the authorized `trips/query` command. `alerts` remains an empty array. Never fill either with demonstration data.
 - `capabilities` flags truthfully describe implemented features. Unsupported features must be `false`.
 - `viewer` describes the authenticated user’s server-authoritative permissions.
 - `settings` reflects local configuration; it does not claim features that do not exist.
@@ -111,11 +111,15 @@ All commands are namespaced `xlab_family_locator/*`.
 | `members/request_location` | admin | Rate-limited native Companion location request |
 | `map/set_source` | admin | Change map source with explicit tile consent |
 | `settings/update` | admin | Unit/geofence/accuracy settings |
+| `trips/query` | viewer + per-member history | Bounded, paginated trip history |
+| `trips/purge` | admin | Delete integration-owned trip records |
+| `users/list` | admin | List HA users for optional self-history mapping |
 
 - Commands are registered in `async_setup`.
 - Every handler resolves the loaded data object and fails closed with `not_found` after unload.
 - Admin commands use `@websocket_api.require_admin` **and** re-check the user in the handler.
 - Viewer commands check `allow_non_admin_viewers` on every call.
+- Trip-history commands additionally check per-member server-side authorization: administrator, or authorized viewer with member history sharing enabled and either the configured viewer visibility or an explicit user mapping. Re-check on every query.
 - Subscriptions are stored in `connection.subscriptions[msg_id]` and cleaned up on disconnect.
 - Subscription forwards re-check authorization before every send. Revocation sends an `unauthorized` error and removes the subscription.
 - Never broadcast location snapshots via `hass.bus.async_fire`, global dispatcher signals, MQTT, or any shared event that unauthorized users could subscribe to.
@@ -156,16 +160,17 @@ These are release blockers, not suggestions.
 8. **Never commit real location data, member names, phone numbers or screenshots of a real family.**
 9. **Validate all incoming entity mappings.** Enforce domains, entity ID syntax, uniqueness and existence at enrollment/update time.
 10. **Validate all incoming snapshot data.** Treat Home Assistant state as untrusted input; clamp, coerce and reject invalid values.
-11. **Do not duplicate Recorder data.** The integration stores configuration only; it does not persist GPS history in v0.1.x.
+11. **Do not duplicate Recorder data.** Configuration lives in the config store. Detected trip summaries and recorded route points live in a separate integration-owned trip store. This is not a continuous GPS database and never replaces Recorder. Use only supported Recorder APIs; never execute SQL.
 12. **Document the limits of Home Assistant permissions.** Administrators can read entity state, backups and Recorder. Integration permissions cannot protect unrelated APIs.
 13. **Never claim end-to-end encryption.** The UI says “Local HA”, not E2EE.
 14. **Pausing sharing is integration-level only.** The UI and docs must state that it does not disable Companion app collection.
 15. **No fabricated safety data.** No simulated SOS, crash detection, notifications, trips or emergency services.
-16. **No external routing/geocoding without explicit opt-in.** v0.1.x performs neither.
+16. **No external routing/geocoding without explicit opt-in.** v0.2.x performs neither.
 17. **External map tiles are opt-in and documented.** Default is no basemap requests.
 18. **No telemetry, analytics, ads or phone-home behaviour.**
 19. **Keep dependencies minimal.** Remove unused packages (React, Google GenAI, Express, dotenv, etc.).
 20. **Stop background dev servers and temporary test containers after work.** Never run destructive global Docker cleanup.
+21. **Trip-history authorization is server-side and per member.** Do not expose history before enrollment. Viewers can never query, purge or change another member’s history unless explicitly allowed.
 
 ---
 
@@ -197,6 +202,19 @@ These are release blockers, not suggestions.
 - Default units follow the Home Assistant unit system. Manual metric/imperial selection is allowed and persisted.
 - Request Location Update uses the native Companion `request_location_update` notification command. It is best-effort, rate-limited server-side (minimum 60 s, max 5/hour), and must never be represented as a guaranteed fresh fix.
 
+### Trip semantics
+
+- Trip detection may run over live samples and bounded historical Recorder samples using the same pure engine.
+- Trips are only exposed from the member’s enrollment timestamp onward.
+- Never query or display a member’s trip history without server-side authorization.
+- Store only detected trip summaries and recorded route segments. Never persist a continuous rolling GPS stream.
+- Recorded route gaps split segments. A dashed bridge may show the gap, but it must never be counted as recorded distance, speed or a recorded path.
+- Historical start/end labels use historical zone or historical Geocoded Location states only. Never apply the current address to a past trip.
+- Trip movement classification may use activity first, then labelled GPS-speed estimation. Live activity badges remain sensor-only.
+- Historical GPS sample validation must reject invalid coordinates, impossible speeds, inaccurate fixes and oversized gaps.
+- Recorder unavailability, exclusions, purge and truncation must be reported honestly; never fabricate missing history.
+- Deleting integration records must not claim to purge Recorder.
+
 ---
 
 ## 6. Map rules
@@ -212,10 +230,11 @@ These are release blockers, not suggestions.
 - A legacy `carto_dark` map source must be migrated to `openfreemap_dark` with tile consent revoked. Do not silently carry old consent to the new provider.
 - Never request external/self-hosted map tiles unless `external_tiles_consent` is true. If consent is missing, fall back to the offline AMOLED style server-side and in the client.
 - Do not re-add fictional roads, parks, water or routes. OpenFreeMap/self-hosted tiles must be real provider data.
-- Maintain OpenStreetMap, OpenMapTiles and OpenFreeMap attribution on OpenFreeMap maps.
+- Maintain OpenStreetMap, OpenMapTiles and OpenFreeMap attribution on OpenFreeMap maps. Render one compact attribution control; do not duplicate credits through both TileJSON/source attribution and `customAttribution`.
 - On map style/tile failure, show a clear error with Retry and an administrator action to switch to Offline AMOLED. Never leave a silent broken map.
 - Respect provider attribution and tile usage policies.
-- Do not send coordinates to routing or geocoding services in v0.1.x.
+- Do not send coordinates to routing or geocoding services in v0.2.x.
+- Historical trip routes must use the same map component, never fictional geometry, and must show recorded segments separately from labelled GPS gaps.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
 - Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
 
@@ -294,6 +313,10 @@ Every release candidate must pass:
 - Structured address parsing, address auto-discovery, stale-address hiding and zone priority.
 - Activity-only movement labels and hidden unknown badges.
 - Map label contrast, single attribution and small-family map expansion.
+- Trip detection thresholds, active/completed trips, GPS-gap segmentation and validation.
+- Recorder history adapter availability, historical address handling and bounded ranges.
+- Trip store merge, retention, purge and reload recovery.
+- Per-member trip-history authorization, viewer revocation and admin purge restrictions.
 - HA unit-system default resolution.
 - Geocoded address label handling.
 - Old member config without new device/address fields.
@@ -306,7 +329,7 @@ Every release candidate must pass:
 - WS adapter commands.
 - Map lifecycle cleanup.
 - Mobile/desktop navigation rendering.
-- Planned screens remain disabled.
+- Unfinished screens remain disabled; Trips and Live Drive use real data.
 - Production bundle contains no mock/demo data, no external JS CDN and no E2EE claim.
 - Local MapLibre worker present.
 
@@ -346,24 +369,25 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ---
 
-## 12. Version 0.1.x scope discipline
+## 12. Version 0.2.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge.
 
-**Explicitly not implemented:** trip detection, history, routes, statistics, routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, retention/purge, per-member viewer permissions, OwnTracks, offline recovery.
+**Explicitly not implemented:** routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, continuous GPS recording, Recorder purge, per-screen viewer permissions, OwnTracks, offline recovery.
 
-Do not expand beyond v0.1.x in this release line. Do not simulate unfinished features.
+Do not expand beyond v0.2.x in this release line. Do not simulate unfinished features.
 
 ---
 
 ## 13. Roadmap
 
-### v0.2.0
+### v0.2.0 — implemented
 - Trip detection.
-- Historical GPS routes (recorded vs estimated gaps, clearly labelled).
-- Distance and driving statistics.
-- Optional routing and ETA providers with explicit opt-in and privacy documentation.
-- Configurable retention and purge.
+- Historical GPS routes with disconnected recorded segments and labelled gap bridges.
+- Distance, duration and driving statistics.
+- Live active-trip interface.
+- Per-member trip-history permissions.
+- Integration-owned trip retention and purge.
 
 ### v0.3.0
 - Saved places and editing.
@@ -371,6 +395,7 @@ Do not expand beyond v0.1.x in this release line. Do not simulate unfinished fea
 - Arrival/departure notifications.
 - Scheduled location alerts.
 - Low-battery notifications.
+- Optional routing and ETA providers with explicit opt-in and privacy documentation.
 
 ### v0.4.0
 - Manual SOS with explicit confirmation.
