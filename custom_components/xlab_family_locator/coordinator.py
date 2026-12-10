@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from .auth import can_view
 from .companion import (
     mobile_app_devices,
+    resolve_address_entity,
     resolve_notify_service,
     resolve_notify_target,
 )
@@ -121,6 +122,8 @@ class FamilyLocatorData:
             tracked.add(state.entity_id)
         for member in self.store.members:
             tracked.update(member.entity_ids)
+            if address_entity_id := resolve_address_entity(self.hass, member):
+                tracked.add(address_entity_id)
         self._tracked = tracked
 
     @property
@@ -149,6 +152,9 @@ class FamilyLocatorData:
         """Refresh freshness while clients are connected."""
         if self._stopped or not self._listeners:
             return
+        # Re-resolve native address sensors in case Geocoded Location was
+        # enabled after the member was enrolled.
+        self._refresh_tracked_entities()
         self._notify_listeners()
 
     @callback

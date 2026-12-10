@@ -14,6 +14,7 @@ from typing import Any
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfLength
 from homeassistant.core import HomeAssistant, State
 
+from .companion import resolve_address_entity
 from .const import (
     CAPABILITIES,
     CONF_ALLOW_NON_ADMIN_VIEWERS,
@@ -255,23 +256,6 @@ def activity_from_sensor(state: State | None) -> tuple[str | None, str | None]:
     return _MOVEMENT_MAP.get(normalized), normalized
 
 
-def movement_from_speed(speed_mph: float | None) -> str | None:
-    """Derive a coarse movement state from a real speed value.
-
-    The caller records that this came from a speed source so the UI never
-    presents it as an activity sensor reading.
-    """
-    if speed_mph is None:
-        return None
-    if speed_mph >= 25:
-        return "driving"
-    if speed_mph >= 8:
-        return "cycling"
-    if speed_mph >= 2:
-        return "walking"
-    return "stationary"
-
-
 def _entity_status(state: State | None) -> str:
     if state is None:
         return "missing"
@@ -294,6 +278,168 @@ def _sensor_descriptor(state: State | None, entity_id: str | None) -> dict[str, 
     }
 
 
+_ADDRESS_KEY_MAP = {
+    "country": "country",
+    "administrativearea": "region",
+    "administrative_area": "region",
+    "state": "region",
+    "region": "region",
+    "subadministrativearea": "region",
+    "sub_administrative_area": "region",
+    "locality": "city",
+    "city": "city",
+    "sublocality": "city",
+    "sub_locality": "city",
+    "thoroughfare": "street_name",
+    "street": "street_name",
+    "subthoroughfare": "street_number",
+    "sub_thoroughfare": "street_number",
+    "street_number": "street_number",
+    "postalcode": "postal_code",
+    "postal_code": "postal_code",
+    "zip": "postal_code",
+    "name": "place_name",
+    "isocountrycode": "country_code",
+}
+
+
+def _clean_address_value(value: object, max_length: int = 120) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else None
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split())
+    return cleaned[:max_length] if cleaned else None
+
+
+def _parse_address_location(value: object) -> tuple[float, float] | None:
+    """Parse the Companion Location attribute into lat/lng."""
+    numbers: list[float] = []
+    if isinstance(value, dict):
+        lat = as_float(value.get("latitude") or value.get("lat"))
+        lng = as_float(value.get("longitude") or value.get("lng"))
+        if lat is not None and lng is not None:
+            return (lat, lng)
+        return None
+    if isinstance(value, (list, tuple)) and len(value) >= 2:
+        lat = as_float(value[0])
+        lng = as_float(value[1])
+        if lat is not None and lng is not None:
+            return (lat, lng)
+        return None
+    if isinstance(value, str):
+        import re
+
+        for match in re.findall(r"-?\d+(?:\.\d+)?", value):
+            number = as_float(match)
+            if number is not None:
+                numbers.append(number)
+        if len(numbers) >= 2:
+            return (numbers[0], numbers[1])
+    return None
+
+
+def address_from_state(
+    state: State | None,
+    *,
+    now: datetime,
+    stale_after_minutes: int,
+    signal_quality: str,
+    current_location: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse the Companion geocoded-location sensor into structured fields.
+
+    Android lowercases attribute keys and replaces spaces with underscores;
+    iOS-style CamelCase keys are normalized as well. A stale address is never
+    exposed as current.
+    """
+    result: dict[str, Any] = {
+        "entity": state,
+        "label": None,
+        "street": None,
+        "city": None,
+        "region": None,
+        "country": None,
+        "postalCode": None,
+        "placeName": None,
+        "updatedIso": None,
+        "stale": False,
+        "status": "not_mapped",
+    }
+    if state is None:
+        return result
+    result["updatedIso"] = format_iso(state.last_updated)
+    if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        result["status"] = state.state
+        return result
+    result["status"] = "available"
+
+    normalized: dict[str, str] = {}
+    address_location: tuple[float, float] | None = None
+    for key, value in state.attributes.items():
+        normalized_key = str(key).strip().lower().replace(" ", "_").replace("-", "_")
+        if normalized_key == "location":
+            address_location = _parse_address_location(value)
+            continue
+        cleaned = _clean_address_value(value)
+        if cleaned is None:
+            continue
+        target = _ADDRESS_KEY_MAP.get(normalized_key)
+        if target and target not in normalized:
+            normalized[target] = cleaned
+
+    street_name = normalized.get("street_name")
+    street_number = normalized.get("street_number")
+    street = " ".join(part for part in (street_number, street_name) if part) or None
+    city = normalized.get("city")
+    region = normalized.get("region")
+    country = normalized.get("country")
+    place_name = normalized.get("place_name")
+    postal_code = normalized.get("postal_code")
+
+    display_parts = [part for part in (city, region, country) if part]
+    display = ", ".join(display_parts) if display_parts else None
+    if display is None:
+        display = place_name
+    if display is None:
+        display = _clean_address_value(state.state, 160)
+
+    age_seconds = _state_age_seconds(state, now)
+    age_fresh = age_seconds <= stale_after_minutes * 60
+    location_matches = True
+    if address_location is not None:
+        if current_location is None:
+            location_matches = False
+        else:
+            distance = haversine_meters(
+                address_location[0],
+                address_location[1],
+                float(current_location["lat"]),
+                float(current_location["lng"]),
+            )
+            accuracy = as_float(current_location.get("accuracyMeters")) or 0.0
+            location_matches = distance <= max(300.0, accuracy * 3)
+    if address_location is not None:
+        fresh = signal_quality == "live" and location_matches
+    else:
+        fresh = signal_quality == "live" and age_fresh
+    result.update(
+        {
+            "label": display if fresh else None,
+            "street": street if fresh else None,
+            "city": city,
+            "region": region,
+            "country": country,
+            "postalCode": postal_code,
+            "placeName": place_name,
+            "stale": bool(display and not fresh),
+        }
+    )
+    return result
+
+
 def member_payload(
     hass: HomeAssistant,
     member: MemberConfig,
@@ -312,7 +458,8 @@ def member_payload(
         hass.states.get(member.activity_entity_id) if member.activity_entity_id else None
     )
     speed_entity = hass.states.get(member.speed_entity_id) if member.speed_entity_id else None
-    address_entity = hass.states.get(member.address_entity_id) if member.address_entity_id else None
+    address_entity_id = resolve_address_entity(hass, member)
+    address_entity = hass.states.get(address_entity_id) if address_entity_id else None
 
     warnings: list[str] = []
     if tracker is None:
@@ -365,15 +512,22 @@ def member_payload(
         zone = find_zone(float(location["lat"]), float(location["lng"]), zones)
         distance_home = home_distance_miles(float(location["lat"]), float(location["lng"]), zones)
 
-    address_label: str | None = None
-    if (
-        member.sharing_enabled
-        and address_entity is not None
-        and address_entity.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-    ):
-        candidate = address_entity.state.strip()
-        if candidate and len(candidate) <= 200:
-            address_label = candidate
+    address = address_from_state(
+        address_entity if member.sharing_enabled else None,
+        now=now,
+        stale_after_minutes=stale_after_minutes,
+        signal_quality=signal_quality,
+        current_location=location,
+    )
+    address_label = address["label"]
+    address_street = address["street"]
+    if member.sharing_enabled and address_entity_id:
+        if address_entity is None:
+            warnings.append("address_missing")
+        elif address["status"] in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            warnings.append(f"address_{address['status']}")
+        elif address["stale"]:
+            warnings.append("address_stale")
 
     activity_raw: str | None = None
     activity_state: str | None = None
@@ -392,15 +546,10 @@ def member_payload(
             speed_mph = tracker_speed
             speed_source = "device_tracker"
 
-    movement_state = activity_state
+    # Never infer movement from speed: only a real activity sensor may
+    # produce driving/walking/cycling/stationary labels.
+    movement_state = activity_state or "unknown"
     movement_source = "activity_sensor" if activity_state else "unknown"
-    if movement_state is None:
-        derived = movement_from_speed(speed_mph)
-        if derived is not None:
-            movement_state = derived
-            movement_source = speed_source or "speed"
-    if movement_state is None:
-        movement_state = "unknown"
 
     if not member.sharing_enabled:
         location = None
@@ -410,17 +559,16 @@ def member_payload(
         movement_source = "paused"
         activity_raw = None
         address_label = None
+        address_street = None
         location_updated_iso = None
         distance_home = None
 
     location_label = None
     if member.sharing_enabled:
-        if address_label is not None:
-            location_label = address_label
-        elif zone is not None:
+        if zone is not None:
             location_label = zone["name"]
-        elif location is not None:
-            location_label = "Outside known zones"
+        elif address_label is not None:
+            location_label = address_label
 
     return {
         "id": member.id,
@@ -438,7 +586,7 @@ def member_payload(
         "chargingEntityId": member.charging_entity_id,
         "activityEntityId": member.activity_entity_id,
         "speedEntityId": member.speed_entity_id,
-        "addressEntityId": member.address_entity_id,
+        "addressEntityId": address_entity_id,
         "deviceId": member.device_id,
         "entityChangeable": False,
         "deviceState": None if tracker is None else tracker.state,
@@ -450,7 +598,15 @@ def member_payload(
         "signalQuality": signal_quality,
         "locationLabel": location_label,
         "addressLabel": address_label,
-        "currentStreet": address_label,
+        "addressStreet": address_street,
+        "addressCity": address["city"],
+        "addressRegion": address["region"],
+        "addressCountry": address["country"],
+        "addressPostalCode": address["postalCode"],
+        "addressPlaceName": address["placeName"],
+        "addressUpdatedIso": address["updatedIso"],
+        "addressStale": address["stale"],
+        "currentStreet": address_street,
         "zoneId": None if zone is None else zone["id"],
         "zoneName": None if zone is None else zone["name"],
         "savedPlaceId": None if zone is None else zone["id"],
@@ -472,7 +628,7 @@ def member_payload(
             "charging": _sensor_descriptor(charging_entity, member.charging_entity_id),
             "activity": _sensor_descriptor(activity_entity, member.activity_entity_id),
             "speed": _sensor_descriptor(speed_entity, member.speed_entity_id),
-            "address": _sensor_descriptor(address_entity, member.address_entity_id),
+            "address": _sensor_descriptor(address_entity, address_entity_id),
         },
         "consentAt": member.consent_at,
     }

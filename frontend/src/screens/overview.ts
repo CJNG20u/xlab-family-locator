@@ -15,12 +15,12 @@ import { formatDistance, formatRelativeTime, formatSpeed } from '@/utils/formatt
 
 function locationText(member: FamilyMember): string {
   if (!member.sharingEnabled) return 'Location sharing paused';
-  if (member.addressLabel) return member.addressLabel;
   if (member.zoneName) return member.zoneName;
+  if (member.addressLabel) return member.addressLabel;
   if (member.locationLabel) return member.locationLabel;
   if (member.signalQuality === 'unavailable') return 'Device unavailable';
   if (member.signalQuality === 'unknown') return 'Location unknown';
-  if (member.location) return 'Outside known zones';
+  if (member.location) return 'Location name unavailable';
   return 'No location available';
 }
 
@@ -39,6 +39,7 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
     snapshot.members[0] ??
     null;
   const sharingCount = snapshot.members.filter((member) => member.sharingEnabled).length;
+  const fewMembers = snapshot.members.length <= 2;
 
   if (snapshot.members.length === 0) {
     return html`
@@ -74,7 +75,7 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
 
   return html`
     <div class="xlab-overview flex h-full w-full flex-col overflow-hidden lg:flex-row">
-      <div class="relative h-[40dvh] min-h-[240px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
+      <div class="relative ${fewMembers ? 'h-[50dvh]' : 'h-[40dvh]'} min-h-[260px] shrink-0 bg-black lg:h-full lg:min-h-0 lg:flex-1">
         <xlab-locator-map
           .members=${snapshot.members}
           .places=${snapshot.places}
@@ -184,6 +185,14 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
                           ${privacyNotice()}
                         </div>
                         <div class="mt-0.5 truncate text-xs text-zinc-300">${locationText(member)}</div>
+                        ${member.sharingEnabled &&
+                        member.addressStreet &&
+                        member.addressStreet !== locationText(member)
+                          ? html`<div class="mt-0.5 truncate text-[11px] text-zinc-500">${member.addressStreet}</div>`
+                          : nothing}
+                        ${member.sharingEnabled && member.addressStale
+                          ? html`<div class="mt-0.5 text-[11px] text-amber-400">Address sensor is stale; address hidden</div>`
+                          : nothing}
                       </div>
                     </div>
                     <div class="shrink-0 text-right">
@@ -195,8 +204,9 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
                   </div>
 
                   <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
-                    ${movementBadge(member.movementState)}
-                    <span aria-hidden="true">·</span>
+                    ${member.movementState !== 'unknown'
+                      ? html`${movementBadge(member.movementState)}<span aria-hidden="true">·</span>`
+                      : nothing}
                     ${signalStatusText(member)}
                     ${speedText
                       ? html`<span aria-hidden="true">·</span><span class="font-mono tabular-nums text-cyan-300">${speedText}</span>`

@@ -133,10 +133,6 @@ export function getMovementSourceLabel(member: FamilyMember): string | null {
   switch (member.movementSource) {
     case 'activity_sensor':
       return member.activityLabel ? `Activity: ${member.activityLabel}` : 'Activity sensor';
-    case 'speed_sensor':
-    case 'device_tracker':
-    case 'speed':
-      return 'Derived from speed';
     case 'paused':
       return null;
     default:

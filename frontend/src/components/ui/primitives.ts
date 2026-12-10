@@ -44,7 +44,8 @@ export function memberAvatar(
   `;
 }
 
-export function movementBadge(state: MovementState): TemplateResult {
+export function movementBadge(state: MovementState): TemplateResult | typeof nothing {
+  if (state === 'unknown') return nothing;
   const meta =
     state === 'driving'
       ? { name: 'Car' as const, color: 'text-cyan-400', label: 'Driving' }

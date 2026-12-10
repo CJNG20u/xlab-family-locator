@@ -152,8 +152,9 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
               <div class="min-w-0">
                 <h2 class="truncate text-base font-semibold text-zinc-100">${activeMember.name}</h2>
                 <div class="mt-0.5 flex flex-wrap items-center gap-2">
-                  ${movementBadge(activeMember.movementState)}
-                  <span class="text-zinc-600" aria-hidden="true">·</span>
+                  ${activeMember.movementState !== 'unknown'
+                    ? html`${movementBadge(activeMember.movementState)}<span class="text-zinc-600" aria-hidden="true">·</span>`
+                    : nothing}
                   ${batteryInline(activeMember.batteryPercent, activeMember.isCharging)}
                 </div>
               </div>
@@ -169,10 +170,19 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
               <span class="text-zinc-400">Location</span>
               <span class="text-right font-medium text-zinc-100">
                 ${activeMember.sharingEnabled
-                  ? activeMember.addressLabel ?? activeMember.zoneName ?? activeMember.locationLabel ?? 'Unknown'
+                  ? activeMember.zoneName ?? activeMember.addressLabel ?? activeMember.locationLabel ?? 'Location name unavailable'
                   : 'Sharing paused'}
               </span>
             </div>
+            ${activeMember.sharingEnabled && activeMember.addressStreet
+              ? html`<div class="flex items-start justify-between gap-3 text-xs">
+                  <span class="text-zinc-400">Street</span>
+                  <span class="text-right text-zinc-200">${activeMember.addressStreet}</span>
+                </div>`
+              : nothing}
+            ${activeMember.sharingEnabled && activeMember.addressStale
+              ? html`<div class="text-[11px] text-amber-400">Address sensor is stale; the address label is hidden until it updates.</div>`
+              : nothing}
             <div class="flex items-center justify-between gap-3 text-xs">
               <span class="text-zinc-400">GPS accuracy</span>
               <span class="font-mono tabular-nums text-zinc-200">

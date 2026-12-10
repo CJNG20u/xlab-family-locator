@@ -4,6 +4,33 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-10
+
+### Added
+
+- Structured Companion **Geocoded Location** parsing for street, city, state/region and country.
+- Automatic Geocoded Location sensor discovery for existing enrolled native devices, including members enrolled before the sensor was enabled.
+- Location label priority: named HA zone first, then city/state/country, then street as secondary text, otherwise “Location name unavailable”.
+- Stale-address protection: old addresses or addresses whose `Location` coordinates no longer match the tracker are hidden.
+- In-app instructions for enabling the Companion Geocoded Location sensor.
+- Higher-contrast map labels for OpenFreeMap Dark and Light.
+- Single combined OpenStreetMap + OpenMapTiles + OpenFreeMap attribution line.
+- Dynamic overview map expansion and closer fit-family zoom for one or two members.
+
+### Changed
+
+- Activity badges now render only from a real Companion activity sensor. Speed is never used to infer driving/walking/stationary.
+- Unknown activity no longer produces a prominent yellow “Unknown” label.
+- Existing auto-discovered Geocoded Location sensors are included in the state subscription, so address changes update the panel immediately.
+- Version bumped to 0.1.3.
+
+### Security
+
+- Address data stays inside Home Assistant; no external geocoding API is used.
+- No addresses are sent to OpenFreeMap.
+- A stale or coordinate-mismatched address is never presented as current.
+- Existing map consent, authorization controls and native device discovery are preserved.
+
 ## [0.1.2] - 2026-12-10
 
 ### Added

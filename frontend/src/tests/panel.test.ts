@@ -22,6 +22,10 @@ vi.mock('maplibre-gl', () => {
     getZoom(): number {
       return 12;
     }
+    getStyle(): { layers: unknown[] } {
+      return { layers: [] };
+    }
+    setPaintProperty(): void {}
   }
   class FakeMarker {
     constructor(_options: { element: HTMLElement }) {}
@@ -82,6 +86,8 @@ describe('xlab-family-locator-panel', () => {
     );
     expect(text(panel)).toContain('Family Overview');
     expect(text(panel)).toContain('xLab Family Locator');
+    expect(text(panel)).toContain('Testville, Test State, Testland');
+    expect(text(panel)).toContain('1 Demo Street');
   });
 
   it('shows the Home Assistant sidebar button in narrow mode', async () => {

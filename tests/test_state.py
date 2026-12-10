@@ -113,7 +113,7 @@ def test_live_location_and_activity() -> None:
     assert payload["movementSource"] == "activity_sensor"
     assert payload["speedSource"] == "speed_sensor"
     assert payload["speedMph"] == 18.6  # 30 km/h converted to mph
-    assert payload["locationLabel"] == "Outside known zones"
+    assert payload["locationLabel"] is None
 
 
 def test_stale_location_is_not_called_offline() -> None:
@@ -233,8 +233,8 @@ def test_real_zone_match_and_home_distance() -> None:
     assert payload["distanceFromHomeMiles"] == 0.0
 
 
-def test_speed_only_movement_is_labelled_as_derived() -> None:
-    """Movement inferred from real speed records that provenance."""
+def test_speed_alone_does_not_claim_movement() -> None:
+    """Speed is not an activity sensor and must not create a movement label."""
     member = make_member(activity_entity_id=None)
     states = {
         "device_tracker.test_phone": make_state(
@@ -248,9 +248,10 @@ def test_speed_only_movement_is_labelled_as_derived() -> None:
     }
     payload = build_payload(member, states)
 
-    assert payload["movementState"] == "driving"
-    assert payload["movementSource"] == "speed_sensor"
+    assert payload["movementState"] == "unknown"
+    assert payload["movementSource"] == "unknown"
     assert payload["speedSource"] == "speed_sensor"
+    assert payload["speedMph"] == 35.0
 
 
 def test_sensor_battery_state_maps_charging_status() -> None:
@@ -289,12 +290,210 @@ def test_geocoded_address_sensor_is_used_as_readable_label() -> None:
             {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
         ),
         "sensor.test_phone_geocoded_location": make_state(
-            "sensor.test_phone_geocoded_location", "1 Test Street, Testville"
+            "sensor.test_phone_geocoded_location",
+            "1 Test Street, Testville",
+            {
+                "thoroughfare": "Test Street",
+                "sub_thoroughfare": "1",
+                "locality": "Testville",
+                "administrative_area": "Test State",
+                "country": "Testland",
+            },
         ),
     }
     payload = build_payload(member, states)
 
-    assert payload["addressLabel"] == "1 Test Street, Testville"
-    assert payload["locationLabel"] == "1 Test Street, Testville"
-    assert payload["currentStreet"] == "1 Test Street, Testville"
+    assert payload["addressLabel"] == "Testville, Test State, Testland"
+    assert payload["locationLabel"] == "Testville, Test State, Testland"
+    assert payload["addressStreet"] == "1 Test Street"
+    assert payload["addressCity"] == "Testville"
+    assert payload["addressRegion"] == "Test State"
+    assert payload["addressCountry"] == "Testland"
+    assert payload["currentStreet"] == "1 Test Street"
     assert payload["sensors"]["address"]["status"] == "available"
+
+
+def test_zone_name_has_priority_over_address_label() -> None:
+    """A named HA zone is the primary location, with street secondary."""
+    member = make_member(
+        address_entity_id="sensor.test_phone_geocoded_location",
+        activity_entity_id=None,
+        speed_entity_id=None,
+    )
+    zones = [
+        {
+            "id": "zone.home",
+            "name": "Home",
+            "category": "home",
+            "lat": 45.5,
+            "lng": -122.6,
+            "radiusMeters": 150,
+            "readOnly": True,
+        }
+    ]
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 8},
+        ),
+        "sensor.test_phone_geocoded_location": make_state(
+            "sensor.test_phone_geocoded_location",
+            "Home",
+            {
+                "thoroughfare": "Test Street",
+                "sub_thoroughfare": "1",
+                "locality": "Testville",
+                "administrative_area": "Test State",
+                "country": "Testland",
+            },
+        ),
+    }
+    payload = build_payload(member, states, zones=zones)
+
+    assert payload["locationLabel"] == "Home"
+    assert payload["addressLabel"] == "Testville, Test State, Testland"
+    assert payload["addressStreet"] == "1 Test Street"
+
+
+def test_stale_address_is_never_presented_as_current() -> None:
+    """An old geocoded address is hidden, not shown as the current place."""
+    member = make_member(
+        address_entity_id="sensor.test_phone_geocoded_location",
+        activity_entity_id=None,
+        speed_entity_id=None,
+    )
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "not_home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
+        ),
+        "sensor.test_phone_geocoded_location": make_state(
+            "sensor.test_phone_geocoded_location",
+            "Old Street",
+            {
+                "thoroughfare": "Old Street",
+                "locality": "Old City",
+                "administrative_area": "Old State",
+                "country": "Old Country",
+            },
+            age_minutes=30,
+        ),
+    }
+    payload = build_payload(member, states, stale_after_minutes=15)
+
+    assert payload["addressLabel"] is None
+    assert payload["addressStreet"] is None
+    assert payload["locationLabel"] is None
+    assert payload["addressStale"] is True
+    assert "address_stale" in payload["warnings"]
+
+
+def test_missing_structured_address_attributes_do_not_fabricate_street() -> None:
+    """The state string may be a fallback display, but no street is invented."""
+    member = make_member(
+        address_entity_id="sensor.test_phone_geocoded_location",
+        activity_entity_id=None,
+        speed_entity_id=None,
+    )
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "not_home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
+        ),
+        "sensor.test_phone_geocoded_location": make_state(
+            "sensor.test_phone_geocoded_location", "Some readable address"
+        ),
+    }
+    payload = build_payload(member, states)
+
+    assert payload["addressLabel"] == "Some readable address"
+    assert payload["addressStreet"] is None
+    assert payload["addressCity"] is None
+    assert payload["addressRegion"] is None
+    assert payload["addressCountry"] is None
+
+
+def test_unknown_activity_sensor_does_not_show_movement() -> None:
+    """An activity sensor reporting unknown must not produce a movement claim."""
+    member = make_member(activity_entity_id="sensor.test_phone_activity")
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "not_home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
+        ),
+        "sensor.test_phone_activity": make_state("sensor.test_phone_activity", "unknown"),
+    }
+    payload = build_payload(member, states)
+
+    assert payload["movementState"] == "unknown"
+    assert payload["movementSource"] == "unknown"
+
+
+def test_unchanged_address_with_matching_location_stays_current() -> None:
+    """An unchanged geocoded address is valid when its coordinates still match."""
+    member = make_member(
+        address_entity_id="sensor.test_phone_geocoded_location",
+        activity_entity_id=None,
+        speed_entity_id=None,
+    )
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "not_home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
+        ),
+        "sensor.test_phone_geocoded_location": make_state(
+            "sensor.test_phone_geocoded_location",
+            "1 Test Street, Testville",
+            {
+                "Location": "45.5, -122.6",
+                "thoroughfare": "Test Street",
+                "sub_thoroughfare": "1",
+                "locality": "Testville",
+                "administrative_area": "Test State",
+                "country": "Testland",
+            },
+            age_minutes=120,
+        ),
+    }
+    payload = build_payload(member, states, stale_after_minutes=15)
+
+    assert payload["addressLabel"] == "Testville, Test State, Testland"
+    assert payload["addressStale"] is False
+
+
+def test_address_for_old_coordinates_is_not_shown() -> None:
+    """A geocoded address for a different location is treated as stale."""
+    member = make_member(
+        address_entity_id="sensor.test_phone_geocoded_location",
+        activity_entity_id=None,
+        speed_entity_id=None,
+    )
+    states = {
+        "device_tracker.test_phone": make_state(
+            "device_tracker.test_phone",
+            "not_home",
+            {"latitude": 45.5, "longitude": -122.6, "gps_accuracy": 10},
+        ),
+        "sensor.test_phone_geocoded_location": make_state(
+            "sensor.test_phone_geocoded_location",
+            "Old address",
+            {
+                "Location": "40.0, -100.0",
+                "thoroughfare": "Old Street",
+                "locality": "Old City",
+                "administrative_area": "Old State",
+                "country": "Old Country",
+            },
+            age_minutes=1,
+        ),
+    }
+    payload = build_payload(member, states, stale_after_minutes=15)
+
+    assert payload["addressLabel"] is None
+    assert payload["addressStale"] is True
+    assert "address_stale" in payload["warnings"]

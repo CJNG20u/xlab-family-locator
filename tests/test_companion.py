@@ -273,3 +273,26 @@ def test_existing_member_dict_remains_compatible() -> None:
     assert member.device_id is None
     assert member.address_entity_id is None
     assert member.sharing_enabled is True
+
+
+async def test_existing_member_auto_discovers_address_sensor(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    """Older members without an explicit address mapping still get discovery."""
+    device = create_native_device(hass, config_entry)
+    member = MemberConfig.create(
+        {
+            "name": "Existing Person",
+            "role": "member",
+            "platform": "android",
+            "device_model": "Pixel 9",
+            "device_id": device.id,
+            "tracker_entity_id": "device_tracker.pixel_9",
+            "consent_given": True,
+        },
+        existing=[],
+    )
+    assert member.address_entity_id is None
+    from custom_components.xlab_family_locator.companion import resolve_address_entity
+
+    assert resolve_address_entity(hass, member) == "sensor.pixel_9_geocoded_location"

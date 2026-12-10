@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.1.2.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls and basic settings are functional. Trip history, smart alerts, saved-place editing and SOS are intentionally marked **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.1.3.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls and basic settings are functional. Trip history, smart alerts, saved-place editing and SOS are intentionally marked **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.1.2
+## What works in v0.1.3
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -24,14 +24,17 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Native Home Assistant sidebar panel | ✅ | Lit + TypeScript, registered with `panel_custom` |
 | Graphical setup and options | ✅ | No YAML required |
 | Member enrollment with consent | ✅ | Explicit consent checkbox and stored consent timestamp |
-| Native `mobile_app` device discovery | ✅ | Groups GPS, battery, charging, activity, speed and address sensors by HA device ID |
+| Native `mobile_app` device discovery | ✅ | Groups GPS, battery, charging, activity, speed and Geocoded Location sensors by HA device ID |
 | Person / device tracker mapping | ✅ | Native `device_tracker.*`; advanced `person.*` mapping retained |
 | Battery, charging, activity, speed mapping | ✅ | Optional; missing sensors stay `null` / “not mapped” |
 | Real-time family map | ✅ | MapLibre GL JS, bundled locally |
 | AMOLED design | ✅ | Original black/cyan/emerald visual language preserved |
 | Real dark street map | ✅ | OpenFreeMap Dark/Light via explicit opt-in; self-hosted raster tiles supported |
-| Readable street/zone names | ✅ | Companion geocoded-location sensor or real HA zone name; no reverse geocoding by xLab |
+| Readable location labels | ✅ | HA zone first, then Companion geocoded city/state/country, with street secondary; no reverse geocoding by xLab |
 | Request Location Update | ✅ | Rate-limited Companion notification command; may be delayed by Android/iOS |
+| Activity labels | ✅ | Driving/walking/cycling/stationary only from a real activity sensor; no speed inference; unknown is hidden |
+| Stale address protection | ✅ | Old or coordinate-mismatched addresses are hidden, never shown as current |
+| Map readability | ✅ | Higher-contrast labels, single attribution line, and a larger map for small families |
 | GPS accuracy circles | ✅ | Uses the tracker’s reported `gps_accuracy` |
 | Stale location detection | ✅ | Configurable threshold; never labels a phone “offline” from stale GPS alone |
 | Pausing / resuming sharing | ✅ | Integration-level only; see privacy limitations below |
@@ -41,7 +44,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Mobile bottom navigation / safe areas | ✅ | Android & iOS Companion WebViews |
 | Map source consent | ✅ | External/self-hosted tile requests require explicit opt-in; offline AMOLED is default |
 | Local map source / optional external tiles | ✅ | Offline AMOLED by default; OpenFreeMap or local raster tiles supported |
-| Trip history, routes, distance stats | 🕒 Planned v0.2.0 | Disabled in v0.1.2; no fake routes |
+| Trip history, routes, distance stats | 🕒 Planned v0.2.0 | Disabled in v0.1.3; no fake routes |
 | Geofencing, saved places, alerts | 🕒 Planned v0.3.0 | Disabled |
 | SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
 | Recorder history duplication | ❌ | Not implemented by design |
@@ -83,7 +86,7 @@ Update through HACS and restart Home Assistant. Your locally stored enrollment a
 4. **Confirm consent.** Enrollment is never automatic. xLab Family Locator does not enroll every discovered device.
 5. **Choose a map source** in integration options:
    - **AMOLED** (default): no basemap requests at all; real markers, HA zones and accuracy circles on a black canvas.
-   - **OpenFreeMap Dark** (recommended): real dark roads, labels, buildings, parks and highways. You must explicitly allow network tile requests the first time.
+   - **OpenFreeMap Dark** (recommended): real dark roads, labels, buildings, parks and highways. You must explicitly allow network tile requests the first time. Street labels are boosted for contrast.
    - **OpenFreeMap Light**: the same real vector map in a light style.
    - **Local tiles**: your own XYZ raster tile URL (for example a self-hosted map server). Network tile consent is also required.
 6. **Pause sharing** at any time from the member card in Settings.
@@ -166,6 +169,32 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and the full threat m
 
 ---
 
+## Location labels and activity
+
+Location labels follow this order:
+
+1. The real named Home Assistant zone, if the member is inside one.
+2. `City, State/Region, Country` from the Companion **Geocoded Location** sensor when outside a zone.
+3. The street address as secondary text when available.
+4. `Location name unavailable` when no current address is available.
+
+Address labels come only from the Companion Geocoded Location sensor. xLab performs **no reverse geocoding** and uses no external geocoding API. A stale address, or an address whose coordinates no longer match the current tracker location, is hidden rather than shown as current.
+
+Activity labels are shown only when an actual Companion activity sensor reports driving, walking, cycling or stationary. Speed alone is never used to infer movement, and an unavailable/unknown activity sensor produces no prominent “Unknown” label.
+
+### Enabling Geocoded Location
+
+If the sensor is missing:
+
+- **Android:** Companion app → Settings → Companion app → Manage Sensors → **Geocoded Location**
+- **iOS:** Companion app → Settings → Companion app → Sensors → **Geocoded Location**
+- Ensure location permission is granted and the sensor is enabled for your Home Assistant server.
+- Documentation: <https://companion.home-assistant.io/docs/core/sensors/#geocoded-location-sensor>
+
+The integration automatically discovers the sensor for native `mobile_app` devices, including existing enrolled members. When the sensor changes, the address label updates through the normal tracker/sensor subscription.
+
+---
+
 ## Request Location Update
 
 When a member is stale, an administrator can use **Request update** on the family card or Live Drive screen. The integration sends the native Companion `request_location_update` notification command through the device's registered notify entity or legacy `mobile_app_*` notify service.
@@ -182,10 +211,12 @@ When a member is stale, an administrator can use **Request update** on the famil
 - The prototype’s fictional street grid was removed. Production never draws invented roads or routes.
 - The default AMOLED style is a true black canvas. Real member markers, real Home Assistant zone polygons and GPS accuracy circles are rendered.
 - OpenFreeMap Dark and Light are optional real vector street basemaps with roads, street names, buildings, parks, highways and landmarks. They are never enabled silently.
+- Street labels are rendered with increased text/halo contrast for readability on the AMOLED panel. Attribution is a single combined OpenStreetMap + OpenMapTiles + OpenFreeMap line.
+- The map canvas expands automatically when only one or two family members are enrolled, and fit-family zooms closer for small families.
 - The CARTO provider was retired because it required an API key. Existing CARTO configurations migrate to OpenFreeMap Dark and require renewed consent.
 - Self-hosted XYZ raster tiles are supported for offline or private deployments.
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
-- Zones are read from real `zone.*` entities and are read-only in v0.1.2.
+- Zones are read from real `zone.*` entities and are read-only in v0.1.3.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -262,6 +293,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.1.0** | Installable HACS integration, native panel, enrollment, mapping, live map, battery/activity/speed, freshness, sharing controls, settings, secure live updates |
 | **0.1.1** | Real dark street map with explicit consent, native `mobile_app` device grouping, address labels, HA unit defaults, rate-limited Request Location Update, mobile layout refinements |
 | **0.1.2** | OpenFreeMap Dark/Light vector maps, safe CARTO consent migration, map failure retry/offline recovery, provider verification |
+| **0.1.3** | Structured Companion address labels, stale-address protection, activity-only movement labels, map label contrast, single attribution, dynamic small-family map |
 | 0.2.0 | Trip detection, historical GPS routes, distance/driving statistics, optional routing/ETA providers |
 | 0.3.0 | Saved places, geofencing, arrival/departure notifications, scheduled alerts, low-battery notifications |
 | 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, configurable retention, personal history deletion |
@@ -271,10 +303,12 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 
 ---
 
-## Known limitations (v0.1.2)
+## Known limitations (v0.1.3)
 
 - No trip detection, route history, geofencing, alerts or SOS yet.
 - No routing, ETA, traffic or reverse geocoding. Address labels are read from the Companion geocoded-location sensor only.
+- Structured city/region/country fields depend on the attributes provided by the Companion app and the device OS.
+- If the Geocoded Location sensor is disabled or lacks structured attributes, xLab falls back to the sensor state or shows “Location name unavailable”.
 - Request Location Update is best-effort: Android/iOS may delay or ignore it, especially in the background.
 - External OpenFreeMap or self-hosted tile requests require explicit consent and may reveal the viewed map area to the provider. OpenFreeMap sees the requested vector tiles/viewport, but xLab never sends family names, device IDs or GPS history to the provider.
 - No crash detection; the UI explicitly marks it unsupported.
@@ -282,7 +316,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 - No end-to-end encryption.
 - Home Assistant’s Recorder may already retain device tracker history outside this integration’s control.
 - External map tiles are optional and subject to the provider’s terms and attribution requirements.
-- Non-admin viewer access is all-or-nothing for the whole family snapshot in v0.1.2; per-member viewer permissions are planned.
+- Non-admin viewer access is all-or-nothing for the whole family snapshot in v0.1.3; per-member viewer permissions are planned.
 
 ---
 

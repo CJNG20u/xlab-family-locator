@@ -46,6 +46,10 @@ vi.mock('maplibre-gl', () => {
     getZoom(): number {
       return 12;
     }
+    getStyle(): { layers: unknown[] } {
+      return { layers: [] };
+    }
+    setPaintProperty(): void {}
   }
 
   class FakeMarker {
@@ -141,8 +145,16 @@ const member: FamilyMember = {
   movementSource: 'activity_sensor',
   activityLabel: 'still',
   signalQuality: 'live',
-  locationLabel: 'Outside known zones',
+  locationLabel: null,
   addressLabel: null,
+  addressStreet: null,
+  addressCity: null,
+  addressRegion: null,
+  addressCountry: null,
+  addressPostalCode: null,
+  addressPlaceName: null,
+  addressUpdatedIso: null,
+  addressStale: false,
   currentStreet: null,
   zoneId: null,
   zoneName: null,

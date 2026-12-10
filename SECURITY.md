@@ -90,7 +90,10 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - MapLibre worker, fonts, CSS and JavaScript are bundled locally.
 - OpenFreeMap Dark/Light and self-hosted tile URLs are opt-in and documented. No tile request is made until explicit consent is recorded. OpenFreeMap requires no account or API key.
 - Legacy CARTO configurations migrate to OpenFreeMap Dark with consent revoked; the user must explicitly approve the new provider.
-- Only viewport/tile requests are sent to OpenFreeMap. Family names, device IDs, GPS coordinates and location history are never sent to the map provider.
+- Only viewport/tile requests are sent to OpenFreeMap. Family names, device IDs, GPS coordinates, addresses and location history are never sent to the map provider.
+- Geocoded addresses come from the native Companion sensor and stay inside Home Assistant. No external geocoding API is called by xLab.
+- A stale or coordinate-mismatched geocoded address is hidden rather than shown as current.
+- Activity labels are only rendered from real activity sensor states; unknown activity is hidden.
 - Request Location Update is administrator-only, rate-limited server-side (60 s minimum, 5/hour), and uses the native Companion notification channel.
 - Native enrollment is restricted to devices registered by the official Home Assistant `mobile_app` integration.
 - Readable addresses come from the Companion geocoded-location sensor; xLab does not reverse-geocode GPS itself.

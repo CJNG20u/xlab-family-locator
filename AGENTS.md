@@ -178,7 +178,7 @@ These are release blockers, not suggestions.
 | Unavailable | Entity state `unavailable`; `signalQuality: unavailable` |
 | Unknown | Entity state `unknown` or no usable coordinates; `signalQuality: unknown` |
 | Sharing paused | `sharingEnabled: false`, `signalQuality: paused`, location/speed/zone omitted |
-| Driving / walking / cycling / stationary | Prefer activity sensor; if derived from real speed, record provenance |
+| Driving / walking / cycling / stationary | Only from a real activity sensor; never inferred from speed |
 | Missing sensor | `null` value and “not mapped” / “unavailable” label |
 | Missing battery | `null`, never `0` |
 | Missing accuracy | `null`, never a guessed number |
@@ -189,7 +189,11 @@ These are release blockers, not suggestions.
 - Never infer ETA without an explicit routing provider.
 - `device_tracker.speed` is meters per second per Companion docs; convert to mph for the UI. Speed sensors use their declared unit; unknown units are not guessed.
 - Native enrollment must use only `mobile_app` devices from the device registry. Group sensors by `device_id`. Do not auto-enroll all devices or require third-party trackers.
-- Readable address labels come only from the Companion geocoded-location sensor (or a real HA zone). Never reverse-geocode coordinates without explicit opt-in.
+- Location labels follow this priority: named HA zone, then Companion geocoded city/state/country, then street as secondary text, otherwise “Location name unavailable”.
+- Structured address fields come only from the native Companion Geocoded Location sensor. Never reverse-geocode coordinates without explicit opt-in. Never send addresses or GPS history to a geocoding provider.
+- A stale geocoded address, an address whose `Location` attribute no longer matches the current tracker position, or an address older than the stale threshold must be hidden, not shown as current.
+- Automatically resolve the Geocoded Location sensor for existing enrolled native devices even when the member was enrolled before the sensor was enabled.
+- Movement labels (driving/walking/cycling/stationary) may only come from a real activity sensor. Never infer movement from speed. Hide the activity badge when the sensor is missing or reports unknown.
 - Default units follow the Home Assistant unit system. Manual metric/imperial selection is allowed and persisted.
 - Request Location Update uses the native Companion `request_location_update` notification command. It is best-effort, rate-limited server-side (minimum 60 s, max 5/hour), and must never be represented as a guaranteed fresh fix.
 
@@ -287,6 +291,9 @@ Every release candidate must pass:
 - Request Location Update rate limiting and target resolution.
 - OpenFreeMap Dark/Light style URLs, consent gating and legacy CARTO migration.
 - Map load failure, retry and offline fallback.
+- Structured address parsing, address auto-discovery, stale-address hiding and zone priority.
+- Activity-only movement labels and hidden unknown badges.
+- Map label contrast, single attribution and small-family map expansion.
 - HA unit-system default resolution.
 - Geocoded address label handling.
 - Old member config without new device/address fields.
@@ -341,7 +348,7 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ## 12. Version 0.1.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, readable Companion address labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update.
 
 **Explicitly not implemented:** trip detection, history, routes, statistics, routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, retention/purge, per-member viewer permissions, OwnTracks, offline recovery.
 

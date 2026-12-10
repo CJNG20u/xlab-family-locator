@@ -97,6 +97,10 @@ function warningText(member: FamilyMember): string | null {
     tracker_unknown: 'Tracker state unknown',
     battery_entity_missing: 'Battery entity missing',
     no_coordinates: 'No coordinates in current state',
+    address_missing: 'Geocoded address entity missing',
+    address_unavailable: 'Geocoded address sensor unavailable',
+    address_unknown: 'Geocoded address unknown',
+    address_stale: 'Geocoded address is stale',
   };
   return member.warnings.map((warning) => labels[warning] ?? warning).join(' · ');
 }
@@ -378,7 +382,13 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                   onChange: (value) => (panel.addAddress = value),
                 })}
               </div>
-              <p class="mt-2 text-[11px] text-zinc-500">Sensors are auto-filled from the selected Companion device. You may override them above. Address names come from the Companion geocoded-location sensor; xLab performs no reverse geocoding.</p>
+              <p class="mt-2 text-[11px] leading-relaxed text-zinc-500">
+                Sensors are auto-filled from the selected Companion device. You may override them above.
+                Address names come from the Companion <strong>Geocoded Location</strong> sensor; xLab performs no reverse geocoding.
+                If it is missing, enable <strong>Geocoded Location</strong> in the Companion app:
+                Settings → Companion app → Manage Sensors (Android) or Sensors (iOS) → Geocoded Location.
+                <a class="mt-0.5 block text-cyan-400 hover:text-cyan-300" href="https://companion.home-assistant.io/docs/core/sensors/#geocoded-location-sensor" target="_blank" rel="noreferrer">Companion Geocoded Location documentation</a>
+              </p>
 
               <div class="mt-3 border-t border-white/[0.06] pt-3">
                 ${toggleSwitch({
@@ -489,6 +499,14 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                     <div class="text-[11px] text-zinc-500">
                       Consent recorded ${formatRelativeTime(member.consentAt)} · ${member.batteryEntityId ? 'battery mapped' : 'no battery sensor'} · ${member.activityEntityId ? 'activity mapped' : 'no activity sensor'} · ${member.speedEntityId ? 'speed mapped' : 'no speed sensor'}${member.addressEntityId ? ' · address mapped' : ''}
                     </div>
+                    ${!member.addressEntityId
+                      ? html`<div class="text-[11px] leading-relaxed text-amber-400/90">
+                          No Geocoded Location sensor found. Enable it in the Companion app: Settings → Companion app → Manage Sensors (Android) or Sensors (iOS) → Geocoded Location.
+                        </div>`
+                      : nothing}
+                    ${member.addressStale
+                      ? html`<div class="text-[11px] text-amber-400/90">Geocoded address is stale and is not shown as current.</div>`
+                      : nothing}
 
                     ${panel.pendingRemoveMemberId === member.id
                       ? html`<div class="rounded-xl border border-rose-500/35 bg-rose-950/30 p-3">

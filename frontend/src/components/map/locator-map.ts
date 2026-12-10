@@ -112,6 +112,7 @@ export class XlabLocatorMap extends LitElement {
           this.styleLoaded = true;
           this.mapError = null;
           this.clearLoadWatchdog();
+          this.improveLabelContrast();
           this.syncOverlays();
         });
       }
@@ -163,13 +164,34 @@ export class XlabLocatorMap extends LitElement {
   private attribution(): string | undefined {
     if (!this.settings) return undefined;
     if (isOpenFreeMapSource(this.settings.mapSource)) return OPENFREEMAP_ATTRIBUTION;
-    if (this.settings.mapSource === 'local_tiles' && this.settings.mapAttribution) {
-      return this.settings.mapAttribution
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;');
-    }
+    // Local raster attribution is already attached to the style source. Do not
+    // add a second copy through customAttribution.
     return undefined;
+  }
+
+  private improveLabelContrast(): void {
+    if (!this.map || !this.settings || !isOpenFreeMapSource(this.settings.mapSource)) {
+      return;
+    }
+    const light = this.settings.mapSource === 'openfreemap_light';
+    const textColor = light ? '#111827' : '#F8FAFC';
+    const haloColor = light ? '#F8FAFC' : '#000000';
+    try {
+      const style = this.map.getStyle();
+      for (const layer of style.layers ?? []) {
+        if (layer.type !== 'symbol') continue;
+        try {
+          this.map.setPaintProperty(layer.id, 'text-color', textColor);
+          this.map.setPaintProperty(layer.id, 'text-halo-color', haloColor);
+          this.map.setPaintProperty(layer.id, 'text-halo-width', 1.4);
+          this.map.setPaintProperty(layer.id, 'text-halo-blur', 0.2);
+        } catch {
+          // Some symbol layers do not expose text paint properties.
+        }
+      }
+    } catch {
+      // The style may not be fully available yet.
+    }
   }
 
   private startLoadWatchdog(): void {
@@ -255,6 +277,7 @@ export class XlabLocatorMap extends LitElement {
       this.tileErrorCount = 0;
       this.mapError = null;
       this.clearLoadWatchdog();
+      this.improveLabelContrast();
       this.syncOverlays();
       this.syncMarkers();
       if (!this.didInitialFit && this.members.some((member) => member.location)) {
@@ -268,6 +291,7 @@ export class XlabLocatorMap extends LitElement {
       this.tileErrorCount = 0;
       this.mapError = null;
       this.clearLoadWatchdog();
+      this.improveLabelContrast();
       this.syncOverlays();
     });
 
@@ -623,7 +647,7 @@ export class XlabLocatorMap extends LitElement {
 
     map.fitBounds(bounds, {
       padding: { top: 72, bottom: 72, left: 48, right: 48 },
-      maxZoom: 15,
+      maxZoom: coordinatesCount <= 2 ? 15.2 : 14.2,
       duration: 650,
     });
   }

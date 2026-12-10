@@ -7,6 +7,7 @@ returned by these helpers.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -22,10 +23,18 @@ from .const import (
     TRACKER_DOMAINS,
 )
 from .models import MemberConfig
-from .state import format_iso
 
 MOBILE_APP_PLATFORM = "mobile_app"
 SPEED_UNITS = {"km/h", "kph", "mph", "mi/h", "m/s", "ms"}
+
+
+def _format_iso(value: datetime | None) -> str | None:
+    """Format a datetime without importing the state snapshot module."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat()
 
 
 def _is_speed_sensor(state_attributes: dict[str, Any], entity_id: str) -> bool:
@@ -227,7 +236,7 @@ def mobile_app_devices(hass: HomeAssistant, members: list[MemberConfig]) -> list
                 "sensorCount": len(entries),
                 "trackerStatus": tracker_status,
                 "trackerState": tracker_state,
-                "lastUpdatedIso": format_iso(tracker_state_obj.last_updated)
+                "lastUpdatedIso": _format_iso(tracker_state_obj.last_updated)
                 if tracker_state_obj
                 else None,
                 "mappedMemberId": None if mapped is None else mapped.id,
@@ -245,6 +254,45 @@ def get_member_device_id(hass: HomeAssistant, member: MemberConfig) -> str | Non
         return member.device_id
     entry = er.async_get(hass).async_get(member.tracker_entity_id)
     return None if entry is None else entry.device_id
+
+
+def resolve_address_entity(hass: HomeAssistant, member: MemberConfig) -> str | None:
+    """Resolve the native Geocoded Location sensor for an enrolled device.
+
+    Explicit mappings win. If an older member has no address mapping, look it
+    up from the member's native mobile_app device on every snapshot.
+    """
+    if member.address_entity_id and hass.states.get(member.address_entity_id) is not None:
+        return member.address_entity_id
+
+    try:
+        device_id = get_member_device_id(hass, member)
+    except (AttributeError, KeyError, TypeError):
+        return member.address_entity_id
+    if not device_id:
+        return member.address_entity_id
+    try:
+        registry = er.async_get(hass)
+    except (AttributeError, KeyError, TypeError):
+        return member.address_entity_id
+
+    candidates = [
+        entry
+        for entry in registry.entities.values()
+        if entry.device_id == device_id
+        and entry.disabled_by is None
+        and entry.domain in ADDRESS_DOMAINS
+        and _is_address_sensor(entry.entity_id)
+    ]
+    if not candidates:
+        return member.address_entity_id
+    return sorted(
+        candidates,
+        key=lambda entry: (
+            0 if "geocoded_location" in entry.entity_id else 1,
+            entry.entity_id,
+        ),
+    )[0].entity_id
 
 
 def resolve_notify_target(hass: HomeAssistant, member: MemberConfig) -> dict[str, str] | None:
