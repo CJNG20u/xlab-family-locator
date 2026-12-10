@@ -8,6 +8,8 @@
 
 import type {
   AddFamilyMemberInput,
+  AlertHistoryResult,
+  AlertInput,
   HaUser,
   MemberDiagnostics,
   TripHistoryQuery,
@@ -18,7 +20,11 @@ import type {
   FamilyLocatorSnapshot,
   LocationRequestResult,
   MapSourceUpdate,
+  NotificationTarget,
+  PlaceInput,
+  SavedPlace,
   SettingsUpdate,
+  SmartAlert,
 } from '@/types/familyLocator';
 
 const now = () => new Date().toISOString();
@@ -237,7 +243,30 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         ],
       },
     ],
-    alerts: [],
+    alerts: [
+      {
+        id: 'alert_demo_arrival',
+        name: 'Demo arrival home',
+        memberId: 'demo_member_1',
+        triggerType: 'arrival',
+        alertType: 'arrival',
+        placeId: 'zone.home',
+        scheduledTime: null,
+        batteryThreshold: null,
+        unavailableMinutes: null,
+        days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
+        activeStart: null,
+        activeEnd: null,
+        graceMinutes: 0,
+        cooldownMinutes: 30,
+        exceptionDates: [],
+        recipientMemberIds: ['demo_member_1'],
+        paused: false,
+        lastTriggeredIso: null,
+        createdAtIso: now(),
+        updatedAtIso: now(),
+      },
+    ],
     places: [
       {
         id: 'zone.home',
@@ -249,6 +278,23 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         radiusMeters: 150,
         haZoneEntityId: 'zone.home',
         readOnly: true,
+      },
+      {
+        id: 'place_demo_school',
+        name: 'Demo School',
+        category: 'custom',
+        address: 'Custom integration place',
+        lat: 0.002,
+        lng: 0.002,
+        radiusMeters: 150,
+        haZoneEntityId: null,
+        passive: false,
+        readOnly: false,
+        source: 'custom',
+        icon: 'mdi:school',
+        description: 'Demo custom place',
+        createdAtIso: now(),
+        updatedAtIso: now(),
       },
     ],
     safety: {
@@ -286,6 +332,10 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       tripRetentionDays: 90,
       tripAutoLocationRefresh: false,
       tripHistoryVisibility: 'admins',
+      alertIncludePlaceNames: true,
+      alertGeofenceDwellMinutes: 2,
+      alertMaxAccuracyMeters: 100,
+      alertHistoryRetentionDays: 90,
     },
     capabilities: {
       liveLocations: true,
@@ -309,7 +359,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.2.4-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.3.0-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -533,6 +583,9 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       total: trips.length,
       totalDistanceMiles: trips.reduce((total, trip) => total + (trip.distanceMiles ?? 0), 0),
       totalDistanceAvailable: trips.some((trip) => trip.distanceAvailable),
+      totalRecordedDistanceMiles: trips.reduce((total, trip) => total + (trip.recordedDistanceMiles ?? 0), 0),
+      totalEstimatedDistanceMiles: trips.reduce((total, trip) => total + (trip.distanceEstimated ? (trip.distanceMiles ?? 0) - (trip.recordedDistanceMiles ?? 0) : 0), 0),
+      totalDistancePartial: trips.some((trip) => !trip.distanceAvailable),
       totalDurationMinutes: trips.reduce((total, trip) => total + trip.durationMinutes, 0),
       offset: 0,
       limit: 50,
@@ -584,4 +637,158 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     if (patch.history_user_id !== undefined) member.historyUserId = patch.history_user_id;
     this.emit();
   }
+  async addPlace(input: PlaceInput): Promise<SavedPlace> {
+    const place: SavedPlace = {
+      id: `place_demo_${Date.now()}`,
+      name: input.name,
+      category: 'custom',
+      address: input.description,
+      lat: input.lat,
+      lng: input.lng,
+      radiusMeters: input.radius_meters,
+      haZoneEntityId: null,
+      passive: false,
+      readOnly: false,
+      source: 'custom',
+      icon: input.icon,
+      description: input.description,
+      createdAtIso: now(),
+      updatedAtIso: now(),
+    };
+    this.snapshot.places = [...this.snapshot.places, place];
+    this.emit();
+    return place;
+  }
+
+  async updatePlace(placeId: string, input: Partial<PlaceInput>): Promise<SavedPlace> {
+    const place = this.snapshot.places.find((item) => item.id === placeId);
+    if (!place) throw new Error('Place not found');
+    if (input.name !== undefined) place.name = input.name;
+    if (input.lat !== undefined) place.lat = input.lat;
+    if (input.lng !== undefined) place.lng = input.lng;
+    if (input.radius_meters !== undefined) place.radiusMeters = input.radius_meters;
+    if (input.icon !== undefined) place.icon = input.icon;
+    if (input.description !== undefined) {
+      place.description = input.description;
+      place.address = input.description;
+    }
+    place.updatedAtIso = now();
+    this.emit();
+    return place;
+  }
+
+  async removePlace(placeId: string): Promise<void> {
+    this.snapshot.places = this.snapshot.places.filter((item) => item.id !== placeId);
+    this.snapshot.alerts = this.snapshot.alerts.filter((item) => item.placeId !== placeId);
+    this.emit();
+  }
+
+  async addAlert(input: AlertInput): Promise<SmartAlert> {
+    const alert: SmartAlert = {
+      id: `alert_demo_${Date.now()}`,
+      name: input.name,
+      memberId: input.member_id,
+      triggerType: input.alert_type,
+      alertType: input.alert_type,
+      placeId: input.place_id ?? null,
+      scheduledTime: input.scheduled_time ?? null,
+      batteryThreshold: input.battery_threshold ?? null,
+      unavailableMinutes: input.unavailable_minutes ?? null,
+      days: input.days,
+      activeStart: input.active_start ?? null,
+      activeEnd: input.active_end ?? null,
+      graceMinutes: input.grace_minutes ?? 0,
+      cooldownMinutes: input.cooldown_minutes ?? 30,
+      exceptionDates: input.exception_dates ?? [],
+      recipientMemberIds: input.recipient_member_ids,
+      paused: false,
+      lastTriggeredIso: null,
+      createdAtIso: now(),
+      updatedAtIso: now(),
+    };
+    this.snapshot.alerts = [...this.snapshot.alerts, alert];
+    this.emit();
+    return alert;
+  }
+
+  async updateAlert(alertId: string, input: Partial<AlertInput>): Promise<SmartAlert> {
+    const alert = this.snapshot.alerts.find((item) => item.id === alertId);
+    if (!alert) throw new Error('Alert not found');
+    if (input.name !== undefined) alert.name = input.name;
+    if (input.member_id !== undefined) alert.memberId = input.member_id;
+    if (input.alert_type !== undefined) {
+      alert.triggerType = input.alert_type;
+      alert.alertType = input.alert_type;
+    }
+    if (input.place_id !== undefined) alert.placeId = input.place_id;
+    if (input.scheduled_time !== undefined) alert.scheduledTime = input.scheduled_time;
+    if (input.battery_threshold !== undefined) alert.batteryThreshold = input.battery_threshold;
+    if (input.unavailable_minutes !== undefined) alert.unavailableMinutes = input.unavailable_minutes;
+    if (input.days !== undefined) alert.days = input.days;
+    if (input.active_start !== undefined) alert.activeStart = input.active_start;
+    if (input.active_end !== undefined) alert.activeEnd = input.active_end;
+    if (input.grace_minutes !== undefined) alert.graceMinutes = input.grace_minutes;
+    if (input.cooldown_minutes !== undefined) alert.cooldownMinutes = input.cooldown_minutes;
+    if (input.exception_dates !== undefined) alert.exceptionDates = input.exception_dates;
+    if (input.recipient_member_ids !== undefined) alert.recipientMemberIds = input.recipient_member_ids;
+    alert.updatedAtIso = now();
+    this.emit();
+    return alert;
+  }
+
+  async removeAlert(alertId: string): Promise<void> {
+    this.snapshot.alerts = this.snapshot.alerts.filter((item) => item.id !== alertId);
+    this.emit();
+  }
+
+  async setAlertPaused(alertId: string, paused: boolean): Promise<SmartAlert> {
+    const alert = this.snapshot.alerts.find((item) => item.id === alertId);
+    if (!alert) throw new Error('Alert not found');
+    alert.paused = paused;
+    alert.updatedAtIso = now();
+    this.emit();
+    return alert;
+  }
+
+  async queryAlertHistory(offset = 0, limit = 50): Promise<AlertHistoryResult> {
+    return {
+      events: [],
+      total: 0,
+      offset,
+      limit,
+      stats: {
+        activeAlerts: this.snapshot.alerts.filter((alert) => !alert.paused).length,
+        pausedAlerts: this.snapshot.alerts.filter((alert) => alert.paused).length,
+        triggeredToday: 0,
+      },
+    };
+  }
+
+  async clearAlertHistory(): Promise<{ removed: number }> {
+    return { removed: 0 };
+  }
+
+  async testAlert(_alertId: string): Promise<{
+    result: string;
+    sent: number;
+    failed: number;
+    requested: number;
+    failureReasons: string[];
+  }> {
+    return { result: 'sent', sent: 1, failed: 0, requested: 1, failureReasons: [] };
+  }
+
+  async listNotificationTargets(): Promise<NotificationTarget[]> {
+    return [
+      {
+        memberId: 'demo_member_1',
+        name: 'Demo Member',
+        platform: 'android',
+        deviceModel: 'Demo Phone',
+        available: true,
+        consentGiven: true,
+      },
+    ];
+  }
+
 }

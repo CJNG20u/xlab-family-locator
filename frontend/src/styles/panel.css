@@ -147,11 +147,32 @@ button {
 }
 
 .maplibregl-ctrl-attrib {
-  background: rgba(0, 0, 0, 0.65) !important;
-  color: rgba(148, 163, 184, 0.8) !important;
-  font-size: 10px !important;
-  border-radius: 6px !important;
-  padding: 2px 6px !important;
+  background: rgba(0, 0, 0, 0.78) !important;
+  color: rgba(203, 213, 225, 0.92) !important;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+  border-radius: 7px !important;
+  padding: 3px 7px !important;
+  max-width: calc(100vw - 1.5rem) !important;
+  white-space: normal !important;
+}
+
+.maplibregl-ctrl-attrib-inner {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
+.maplibregl-ctrl-attrib-button {
+  min-width: 24px !important;
+  min-height: 24px !important;
+}
+
+@media (max-width: 640px) {
+  .maplibregl-ctrl-attrib {
+    font-size: 11px !important;
+    bottom: 0.35rem !important;
+    right: 0.35rem !important;
+  }
 }
 
 .maplibregl-ctrl-attrib a {

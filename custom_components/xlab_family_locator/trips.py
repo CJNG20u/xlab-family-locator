@@ -484,6 +484,9 @@ def validate_samples(samples: list[TripSample], settings: TripSettings) -> Sampl
         if sample.accuracy_m is not None and sample.accuracy_m > settings.max_accuracy_meters:
             reject("low_accuracy")
             continue
+        if sample.speed_mph is not None and not (0 <= sample.speed_mph <= MAX_REASONABLE_SPEED_MPH):
+            reject("invalid_speed")
+            sample = replace(sample, speed_mph=None, speed_source=None)
         if valid:
             previous = valid[-1]
             seconds = (timestamp - previous.timestamp).total_seconds()
@@ -703,7 +706,7 @@ def _movement_type(samples: list[TripSample], avg_speed: float | None) -> tuple[
     native_speeds = [
         sample.speed_mph
         for sample in samples
-        if sample.speed_mph is not None and sample.speed_mph >= 1.5
+        if sample.speed_mph is not None and 1.5 <= sample.speed_mph <= MAX_REASONABLE_SPEED_MPH
     ]
     peak_native = max(native_speeds) if native_speeds else None
     strong_car_speed = bool(

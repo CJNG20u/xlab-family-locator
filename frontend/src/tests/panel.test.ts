@@ -108,9 +108,9 @@ describe('xlab-family-locator-panel', () => {
     expect(text(panel)).toContain('Recorded');
 
     panel.navigate('alerts');
-    await panel.updateComplete;
-    expect(text(panel)).toContain('Planned for v0.3.0');
-    expect(text(panel)).toContain('No smart alerts configured');
+    await vi.waitFor(() => expect(text(panel)).toContain('Demo arrival home'));
+    expect(text(panel)).toContain('Smart Alerts');
+    expect(text(panel)).toContain('Alert rules');
 
     panel.navigate('safety');
     await panel.updateComplete;
@@ -119,7 +119,9 @@ describe('xlab-family-locator-panel', () => {
 
     panel.navigate('places');
     await panel.updateComplete;
-    expect(text(panel)).toContain('Real Home Assistant');
+    expect(text(panel)).toContain('Saved Places');
+    expect(text(panel)).toContain('Demo School');
+    expect(text(panel)).toContain('HA zone');
   });
 
   it('states privacy limits without claiming end-to-end encryption', async () => {
@@ -212,5 +214,40 @@ it('shows privacy-safe tracking diagnostics for an enrolled device', async () =>
     await panel.updateComplete;
     expect(map.trips[0]?.id).toBe('trip_demo_completed');
     expect(panel.tripsFocusNonce).toBeGreaterThan(before);
+  });
+
+  it('opens the alert editor and tests notifications', async () => {
+    panel = await mount();
+    panel.navigate('alerts');
+    await vi.waitFor(() => expect(text(panel)).toContain('Demo arrival home'));
+    const testButton = [...panel.shadowRoot!.querySelectorAll('button')].find((item) =>
+      item.textContent?.includes('Test')
+    );
+    testButton!.click();
+    await vi.waitFor(() => expect(text(panel)).toContain('Test notification sent to service'));
+    const newButton = [...panel.shadowRoot!.querySelectorAll('button')].find((item) =>
+      item.textContent?.includes('New Alert')
+    );
+    newButton!.click();
+    await panel.updateComplete;
+    expect(text(panel)).toContain('Create alert');
+    expect(text(panel)).toContain('Notification recipients');
+  });
+
+  it('opens the custom place editor with map picking enabled', async () => {
+    panel = await mount();
+    panel.navigate('places');
+    await panel.updateComplete;
+    const addButton = [...panel.shadowRoot!.querySelectorAll('button')].find((item) =>
+      item.textContent?.includes('Add Place')
+    );
+    addButton!.click();
+    await panel.updateComplete;
+    expect(text(panel)).toContain('New custom place');
+    expect(text(panel)).toContain('Tap the map to place the pin');
+    const map = panel.shadowRoot!.querySelector('xlab-locator-map') as HTMLElement & {
+      pickLocationMode: boolean;
+    };
+    expect(map.pickLocationMode).toBe(true);
   });
 });

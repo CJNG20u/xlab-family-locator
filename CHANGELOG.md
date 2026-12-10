@@ -4,6 +4,50 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- Event-driven smart alert engine with arrival, departure, scheduled arrival, scheduled departure, low battery, stale/unavailable location and location-restored alert types.
+- Alert rules with names, member, place, weekdays, optional active time windows, grace periods, cooldown, exception dates, recipients, pause state and last-triggered timestamps.
+- Native Companion notification delivery through official enrolled notify targets only.
+- Best-effort notification test action with requested/sent-to-service/partial/failed history results.
+- Local bounded alert history with retention, clear action and administrator-only access.
+- Integration-owned custom saved places with map pin, radius presets/custom radius, icon, description, edit and delete.
+- Native HA zones displayed read-only with members currently inside and associated alert counts.
+- Alert creation directly from a saved place.
+- Geofence hysteresis with dwell time, accuracy checks, overlapping-zone smallest-match handling, duplicate-event protection and restart baselining.
+- Scheduled alerts using the Home Assistant timezone, weekdays, exceptions, grace periods and midnight-crossing windows.
+- Low-battery threshold crossing with charging awareness and recovery reset.
+- Location-health alerts that distinguish stale updates from unavailable trackers and never claim a phone is powered off or offline.
+- Notification privacy option to hide place names while never exposing coordinates or full addresses.
+- Alert/place options for dwell time, accuracy, history retention and notification place names.
+
+### Changed
+
+- Alerts and Places tabs are now functional and preserve the existing AMOLED layout.
+- Map now displays native zones and custom places together, with custom place icons and distinct cards.
+- Custom place editing uses map pin selection.
+- Trip summary now aggregates recorded, estimated and partial total distances instead of showing “Distance unavailable” when individual trips have estimates.
+- Speed readings are sanitized for negative, impossible or stale values before movement classification.
+- Mobile map attribution is larger, wraps instead of truncating and remains separated from the route legend.
+- Version bumped to 0.3.0.
+
+### Security
+
+- Alert configuration, places, history, tests and recipient selection are administrator-only and deny-by-default.
+- Alert creation validates participant existence, consent, place ownership and enrolled recipients server-side.
+- Consent and sharing are rechecked immediately before each notification; revoked participants do not receive alerts.
+- Notification recipients are resolved server-side to official Companion targets; arbitrary notify service names are rejected.
+- Notification messages never include GPS coordinates or full street addresses.
+- Removing a member removes their rules and recipient references. Removing a custom place removes dependent rules.
+- Alert history is local, bounded and cleared without touching Home Assistant Recorder.
+
+### Tests
+
+- Backend: 126 tests, including arrival/departure hysteresis, boundary drift, stale/unavailable handling, overlapping zones, battery crossing/recovery/charging, cooldowns, notification failures, consent revocation, restart baselining, scheduled weekly/timezone/midnight behavior, custom place persistence, alert validation, authorization, history and trip distance aggregation.
+- Frontend: 33 tests, including functional Alerts and Places screens, editor opening, notification test feedback, map pick mode, trip route selection, sparse warnings and map rendering.
+
 ## [0.2.4] - 2026-12-10
 
 ### Root cause

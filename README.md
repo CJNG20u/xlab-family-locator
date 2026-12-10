@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.2.4.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics and optional active-trip refresh** are functional. Smart alerts, geofencing, saved-place editing, routing/ETA and SOS remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.3.0.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places and native Companion notifications** are functional. Routing/ETA, SOS, crash detection and advanced emergency features remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.2.4
+## What works in v0.3.0
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -52,7 +52,10 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Bounded Recorder history queries | ✅ | All-state Recorder API so attribute-only GPS updates are not lost; no SQL, no duplicate continuous GPS database |
 | Privacy-safe tracking diagnostics | ✅ | Admin-only per-device Recorder, accuracy, cadence, sensor and rejection-reason report; no coordinates or addresses |
 | Trip record retention and purge | ✅ | Integration-owned summaries only; deleting them does not purge Recorder |
-| Geofencing, saved places, alerts | 🕒 Planned v0.3.0 | Disabled |
+| Smart alerts | ✅ | Arrival, departure, scheduled check-in, low battery, stale/unavailable location and restoration notifications |
+| Geofencing and saved places | ✅ | Native HA zones read-only; integration-owned custom places with radius, icon, map pin and associated alerts |
+| Native Companion notifications | ✅ | Official Companion notify targets only; service acceptance is reported, not confirmed delivery |
+| Alert history | ✅ | Local bounded history with clear/purge and no Recorder changes |
 | SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
 | Routing, ETA and traffic | 🕒 Planned | ETA stays blank until a routing provider is implemented |
 | Recorder history duplication | ❌ | Not implemented by design |
@@ -149,7 +152,7 @@ It does **not** store a continuous live GPS stream, speed or battery history. Li
 - Home Assistant’s entity and Recorder permission model is broader than this integration. Review who has administrator access to your instance.
 - Pausing sharing in xLab Family Locator hides the member from this panel. It **does not** disable the Companion app’s underlying location collection or stop the Companion app from reporting location to Home Assistant.
 - The integration does not log GPS coordinates or credentials.
-- External raster tiles are optional. When enabled, the tile provider sees the map area you view. No GPS coordinates are sent to routing or geocoding services; xLab Family Locator does not perform routing or reverse geocoding in v0.2.x.
+- External raster tiles are optional. When enabled, the tile provider sees the map area you view. No GPS coordinates are sent to routing or geocoding services; xLab Family Locator does not perform routing or reverse geocoding in v0.3.x.
 - The default AMOLED map source makes no basemap requests. All production JavaScript, CSS, fonts and the MapLibre worker are bundled locally; no external JavaScript CDN is used.
 - OpenFreeMap Dark/Light and self-hosted raster tiles require an explicit opt-in. Once enabled, the tile provider sees the map area you view. OpenStreetMap/OpenMapTiles/OpenFreeMap attribution is displayed on the map.
 - OpenFreeMap requires no API key, registration, subscription or paid plan.
@@ -223,6 +226,56 @@ When a member is stale, an administrator can use **Request update** on the famil
 
 ---
 
+## Smart alerts and geofencing
+
+Alerts are evaluated locally and event-driven. Rules are persisted in the integration's own storage, restored after restart and cleaned up on unload/removal.
+
+Supported rules:
+
+- Arrives at a place.
+- Leaves a place.
+- Has not arrived by a specified time.
+- Has not left by a specified time.
+- Low battery threshold crossing.
+- Location stale or unavailable.
+- Location updates restored.
+
+Each rule supports weekdays, an optional active time window (including midnight-crossing windows), grace period, cooldown, exceptions, pause/resume, recipients and a last-triggered timestamp.
+
+Geofence transitions use GPS coordinates, reported accuracy, the smallest containing HA zone/custom place, dwell time and previous confirmed membership. A single GPS drift sample does not fire an arrival or departure. Stale, unavailable or unknown locations never count as leaving a place. Confirmed state is baselined on restart so Home Assistant does not send a false arrival storm after downtime.
+
+Scheduled alerts use the Home Assistant local timezone and are evaluated once per applicable occurrence. If location data is unavailable, the notification says that arrival or departure could not be confirmed rather than claiming the person is absent.
+
+Low-battery alerts fire when crossing below the threshold, reset after recovery or charging, and do not repeat on every battery update. Location-health alerts distinguish stale updates from an unavailable tracker and never claim a phone is powered off or offline.
+
+### Notification delivery
+
+- Recipients must be enrolled family members with an official Companion notify target.
+- Clients cannot submit arbitrary notification service names.
+- Notifications are sent through Home Assistant's `notify` service/entity APIs.
+- History distinguishes **requested**, **sent to service**, **partial**, **failed** and **skipped**. A successful service call is not proof that the device displayed the notification.
+- Android/iOS push may use platform or Home Assistant push infrastructure and can be delayed or suppressed by OS settings.
+- Deep links use the panel URL on a best-effort basis; platform behaviour must be verified on real devices.
+- Notifications never include GPS coordinates or full street addresses. Place names can be hidden through the integration option for stricter lock-screen privacy.
+
+### Alert history
+
+Alert history is stored locally, bounded by retention and a maximum entry count. It records the rule, member, timestamp, place name, result, recipient count and failure reason. It never stores raw GPS coordinates. Clearing integration-owned alert history does not modify Home Assistant Recorder history.
+
+---
+
+## Saved places and geofencing
+
+- Native Home Assistant `zone.*` entities are displayed read-only and are never modified or deleted by xLab.
+- Integration-owned custom places support name, map pin, radius presets/custom radius, icon, optional description, edit and delete.
+- Custom places are clearly labelled as integration-owned; native zones show their real entity ID.
+- Radius is displayed in the configured metric/imperial unit system.
+- Members currently inside a place are calculated from authorized live locations.
+- Alerts can be created directly from a place.
+- Deleting a custom place removes rules that reference it. Native HA zones must be changed in Home Assistant configuration.
+
+---
+
 ## Trip history and Recorder
 
 Trip Intelligence reads history through Home Assistant's supported Recorder history API. The integration never executes SQL and never builds a second continuous GPS database.
@@ -283,7 +336,7 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
 - The route legend is rendered outside the map overlay in the trip panel, so it cannot overlap OpenFreeMap/provider attribution on mobile screens.
-- Zones are read from real `zone.*` entities and are read-only in v0.2.4.
+- Zones are read from real `zone.*` entities and are read-only in v0.3.0.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -300,6 +353,10 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - No Python `requirements` and no external service.
 
 HACS installs the integration; the compiled panel is already present in the repository.
+
+### Upgrading from 0.2.x
+
+Existing enrolled members, settings, trips and map configuration are preserved. v0.3.0 adds a separate local alert/place store, so no migration or manual cleanup is required. Alert rules and custom places are optional and start empty.
 
 ---
 
@@ -364,17 +421,20 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.2.0** | Recorder-based trip detection, historical recorded routes, distance/driving statistics, live active-trip interface, per-member history permissions, retention and purge |
 | **0.2.3** | All-state Recorder retrieval, sparse-trip statistics, partial routes and GPS points, historical address matching, history authorization hardening, privacy-safe diagnostics, optional active-trip refresh |
 | **0.2.4** | Movement-classification conflict handling, slow-traffic driving, route-confidence and sparse-GPS warnings, historical route selection fitting, non-overlapping map legend |
-| 0.3.0 | Saved places, geofencing, arrival/departure notifications, scheduled alerts, low-battery notifications, optional routing/ETA providers |
-| 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, configurable retention, personal history deletion |
+| **0.3.0** | Smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation, speed validation and mobile attribution readability |
+| 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, personal history deletion, audited notification delivery |
 | 0.5.0 | Optional OwnTracks integration, offline recovery where supported, experimental crash-detection research (never claimed without native sensor support) |
 | 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
 | 1.0.0 | Stable release, complete docs, HACS default catalog submission |
 
 ---
 
-## Known limitations (v0.2.4)
+## Known limitations (v0.3.0)
 
-- No geofencing, alerts, SOS or crash detection yet.
+- No SOS, crash detection or emergency contacts yet; those remain reserved for v0.4.0.
+- Notification “sent” means Home Assistant accepted the service call. It does not prove lock-screen display or device delivery.
+- Native Companion push reliability depends on Android/iOS settings, Home Assistant push infrastructure and device connectivity.
+- Deep-link behaviour is platform- and version-dependent and has not been physically validated for every Android/iOS release.
 - No routing, ETA, traffic or reverse geocoding. The ETA card remains blank; address labels are read from the Companion geocoded-location sensor only.
 - Trip history depends on Home Assistant Recorder. If the tracker is excluded from Recorder, history was purged, or Recorder is unavailable, the panel says so and only shows integration-owned trip summaries that still exist.
 - Detected trips depend on GPS cadence and the configured thresholds. Short trips below the minimum distance/duration are ignored, and long GPS gaps split or end trips rather than being filled in.
@@ -386,6 +446,8 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 - Structured city/region/country fields depend on the attributes provided by the Companion app and the device OS.
 - If the Geocoded Location sensor is disabled or lacks structured attributes, xLab falls back to the sensor state or shows “Location name unavailable”.
 - Request Location Update is best-effort: Android/iOS may delay or ignore it, especially in the background.
+- Scheduled alerts are evaluated in the Home Assistant timezone. A device that is offline during the scheduled check may receive the notification after reconnecting only if the rule is still within its lateness/window limits.
+- Alert and place configuration is administrator-only. Viewers remain deny-by-default for alert history and recipient selection.
 - External OpenFreeMap or self-hosted tile requests require explicit consent and may reveal the viewed map area to the provider. OpenFreeMap sees the requested vector tiles/viewport, but xLab never sends family names, device IDs or GPS history to the provider.
 - No crash detection; the UI explicitly marks it unsupported.
 - No physical Android or iOS device testing has been performed for this release. Automated layout and build tests run, but real-device WebView behaviour should be validated by users.

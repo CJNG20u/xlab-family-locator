@@ -129,9 +129,14 @@ export interface SavedPlace {
   lat: number;
   lng: number;
   radiusMeters: number;
-  haZoneEntityId?: string;
+  haZoneEntityId?: string | null;
   passive?: boolean;
   readOnly?: boolean;
+  source?: 'ha_zone' | 'custom';
+  icon?: string;
+  description?: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
 }
 
 export type TripMovementType = 'driving' | 'walking' | 'cycling' | 'running' | 'stationary' | 'unknown';
@@ -209,7 +214,8 @@ export type AlertTriggerType =
   | 'scheduled_arrival'
   | 'scheduled_departure'
   | 'low_battery'
-  | 'location_unavailable';
+  | 'location_unavailable'
+  | 'location_restored';
 
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
@@ -218,14 +224,83 @@ export interface SmartAlert {
   name: string;
   memberId: string;
   triggerType: AlertTriggerType;
-  placeId?: string;
-  scheduledTime?: string;
-  batteryThreshold?: number;
-  unavailableMinutes?: number;
+  alertType: AlertTriggerType;
+  placeId: string | null;
+  scheduledTime: string | null;
+  batteryThreshold: number | null;
+  unavailableMinutes: number | null;
   days: Weekday[];
+  activeStart: string | null;
+  activeEnd: string | null;
+  graceMinutes: number;
+  cooldownMinutes: number;
+  exceptionDates: string[];
   recipientMemberIds: string[];
   paused: boolean;
-  lastTriggeredIso?: string;
+  lastTriggeredIso: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface AlertInput {
+  name: string;
+  member_id: string;
+  alert_type: AlertTriggerType;
+  place_id?: string | null;
+  scheduled_time?: string | null;
+  battery_threshold?: number | null;
+  unavailable_minutes?: number | null;
+  days: Weekday[];
+  active_start?: string | null;
+  active_end?: string | null;
+  grace_minutes?: number;
+  cooldown_minutes?: number;
+  exception_dates?: string[];
+  recipient_member_ids: string[];
+}
+
+export interface AlertHistoryEntry {
+  id: string;
+  alertId: string;
+  alertType: AlertTriggerType;
+  memberId: string;
+  occurredAtIso: string;
+  placeId: string | null;
+  placeName: string | null;
+  result: 'requested' | 'sent' | 'partial' | 'failed' | 'skipped';
+  failureReason: string | null;
+  recipientMemberIds: string[];
+  notificationResult: string | null;
+}
+
+export interface AlertHistoryResult {
+  events: AlertHistoryEntry[];
+  total: number;
+  offset: number;
+  limit: number;
+  stats: {
+    activeAlerts: number;
+    pausedAlerts: number;
+    triggeredToday: number;
+  };
+}
+
+export interface NotificationTarget {
+  memberId: string;
+  name: string;
+  platform: 'android' | 'ios' | 'other';
+  deviceModel: string;
+  available: boolean;
+  consentGiven: boolean;
+}
+
+export interface PlaceInput {
+  name: string;
+  lat: number;
+  lng: number;
+  radius_meters: number;
+  icon: string;
+  description: string;
 }
 
 export interface EmergencyContact {
@@ -287,6 +362,10 @@ export interface LocatorSettings {
   tripRetentionDays: number;
   tripAutoLocationRefresh: boolean;
   tripHistoryVisibility: 'admins' | 'viewers';
+  alertIncludePlaceNames: boolean;
+  alertGeofenceDwellMinutes: number;
+  alertMaxAccuracyMeters: number;
+  alertHistoryRetentionDays: number;
 }
 
 export interface Capabilities {
@@ -454,6 +533,9 @@ export interface TripHistoryResult {
   total: number;
   totalDistanceMiles: number;
   totalDistanceAvailable: boolean;
+  totalRecordedDistanceMiles: number;
+  totalEstimatedDistanceMiles: number;
+  totalDistancePartial: boolean;
   totalDurationMinutes: number;
   offset: number;
   limit: number;
@@ -488,6 +570,23 @@ export interface FamilyLocatorAdapter {
   purgeMemberTrips(memberId: string): Promise<{ removed: number }>;
   listUsers(): Promise<HaUser[]>;
   getMemberDiagnostics(memberId: string): Promise<MemberDiagnostics>;
+  addPlace(input: PlaceInput): Promise<SavedPlace>;
+  updatePlace(placeId: string, input: Partial<PlaceInput>): Promise<SavedPlace>;
+  removePlace(placeId: string): Promise<void>;
+  addAlert(input: AlertInput): Promise<SmartAlert>;
+  updateAlert(alertId: string, input: Partial<AlertInput>): Promise<SmartAlert>;
+  removeAlert(alertId: string): Promise<void>;
+  setAlertPaused(alertId: string, paused: boolean): Promise<SmartAlert>;
+  queryAlertHistory(offset?: number, limit?: number): Promise<AlertHistoryResult>;
+  clearAlertHistory(): Promise<{ removed: number }>;
+  testAlert(alertId: string): Promise<{
+    result: string;
+    sent: number;
+    failed: number;
+    requested: number;
+    failureReasons: string[];
+  }>;
+  listNotificationTargets(): Promise<NotificationTarget[]>;
   updateMemberHistory(
     memberId: string,
     patch: { history_shared?: boolean; history_user_id?: string | null }

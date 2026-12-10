@@ -34,7 +34,11 @@
           "trip_max_gap_minutes": "Separación máxima entre muestras GPS (minutos)",
           "trip_history_retention_days": "Retención del historial de viajes de la integración",
           "trip_history_visibility": "Visibilidad del historial de viajes",
-          "trip_auto_location_refresh": "Solicitar una actualización de ubicación nativa durante viajes activos (mejor esfuerzo, como máximo cada 15 minutos y dentro del límite de 5/hora)"
+          "trip_auto_location_refresh": "Solicitar una actualización de ubicación nativa durante viajes activos (mejor esfuerzo, como máximo cada 15 minutos y dentro del límite de 5/hora)",
+          "alert_include_place_names": "Incluir nombres de lugares en las notificaciones (sin coordenadas ni direcciones completas)",
+          "alert_geofence_dwell_minutes": "Tiempo de permanencia para confirmar llegada o salida (minutos)",
+          "alert_max_accuracy_meters": "Precisión GPS máxima para transiciones de geocerca (metros)",
+          "alert_history_retention_days": "Retención del historial de alertas"
         }
       }
     },

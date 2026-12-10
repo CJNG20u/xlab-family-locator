@@ -116,7 +116,7 @@ async def async_get_history_samples(
         timestamp = _as_utc(state.last_updated)
         activity_state = _nearest_state(activity_states, timestamp, timedelta(minutes=30))
         activity, activity_confidence, activity_age = _activity_details(activity_state, timestamp)
-        speed_sensor = _nearest_state(speed_states, timestamp, timedelta(minutes=5))
+        speed_sensor = _nearest_state(speed_states, timestamp, timedelta(minutes=2))
         speed_mph = speed_mph_from_sensor(speed_sensor) if speed_sensor else None
         speed_source = "speed_sensor" if speed_mph is not None else None
         if speed_mph is None:

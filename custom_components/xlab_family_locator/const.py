@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.2.4"
+VERSION: Final = "0.3.0"
 
 # Storage
 STORAGE_VERSION: Final = 1
@@ -34,6 +34,10 @@ CONF_TRIP_MAX_GAP_MINUTES: Final = "trip_max_gap_minutes"
 CONF_TRIP_RETENTION_DAYS: Final = "trip_history_retention_days"
 CONF_TRIP_HISTORY_VISIBILITY: Final = "trip_history_visibility"
 CONF_TRIP_AUTO_LOCATION_REFRESH: Final = "trip_auto_location_refresh"
+CONF_ALERT_INCLUDE_PLACE_NAMES: Final = "alert_include_place_names"
+CONF_ALERT_GEOFENCE_DWELL_MINUTES: Final = "alert_geofence_dwell_minutes"
+CONF_ALERT_MAX_ACCURACY_METERS: Final = "alert_max_accuracy_meters"
+CONF_ALERT_HISTORY_RETENTION_DAYS: Final = "alert_history_retention_days"
 
 DEFAULT_STALE_AFTER_MINUTES: Final = 15
 MIN_STALE_AFTER_MINUTES: Final = 1
@@ -71,6 +75,41 @@ DEFAULT_TRIP_MAX_GAP_MINUTES: Final = 30
 DEFAULT_TRIP_RETENTION_DAYS: Final = 90
 DEFAULT_TRIP_HISTORY_VISIBILITY: Final = "admins"
 DEFAULT_TRIP_AUTO_LOCATION_REFRESH: Final = False
+DEFAULT_ALERT_INCLUDE_PLACE_NAMES: Final = True
+DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES: Final = 2
+DEFAULT_ALERT_MAX_ACCURACY_METERS: Final = 100
+DEFAULT_ALERT_HISTORY_RETENTION_DAYS: Final = 90
+ALERT_GEOFENCE_DWELL_MINUTES_MIN: Final = 0
+ALERT_GEOFENCE_DWELL_MINUTES_MAX: Final = 30
+ALERT_ACCURACY_MIN_METERS: Final = 10
+ALERT_ACCURACY_MAX_METERS: Final = 1000
+ALERT_HISTORY_RETENTION_OPTIONS: Final = (30, 90, 180, 365)
+ALERT_HISTORY_MAX_ENTRIES: Final = 1000
+ALERT_TYPES: Final = (
+    "arrival",
+    "departure",
+    "scheduled_arrival",
+    "scheduled_departure",
+    "low_battery",
+    "location_unavailable",
+    "location_restored",
+)
+PLACE_ALERT_TYPES: Final = ("arrival", "departure", "scheduled_arrival", "scheduled_departure")
+SCHEDULED_ALERT_TYPES: Final = ("scheduled_arrival", "scheduled_departure")
+WEEKDAYS: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+LOCATION_ALERT_TYPES: Final = ("location_unavailable", "location_restored")
+BATTERY_THRESHOLD_PRESETS: Final = (5, 10, 15, 20)
+PLACE_RADIUS_PRESETS: Final = (50, 100, 200, 500)
+PLACE_RADIUS_MIN: Final = 20
+PLACE_RADIUS_MAX: Final = 10000
+ALERT_TITLE: Final = "xLab Family Locator"
+ALERT_HISTORY_RESULT_VALUES: Final = (
+    "requested",
+    "sent",
+    "partial",
+    "failed",
+    "skipped",
+)
 TRIP_HISTORY_VISIBILITIES: Final = ("admins", "viewers")
 TRIP_RETENTION_DAYS_OPTIONS: Final = (30, 90, 180, 365)
 TRIP_QUERY_MAX_DAYS: Final = 365
@@ -96,6 +135,10 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_TRIP_RETENTION_DAYS: DEFAULT_TRIP_RETENTION_DAYS,
     CONF_TRIP_HISTORY_VISIBILITY: DEFAULT_TRIP_HISTORY_VISIBILITY,
     CONF_TRIP_AUTO_LOCATION_REFRESH: DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
+    CONF_ALERT_INCLUDE_PLACE_NAMES: DEFAULT_ALERT_INCLUDE_PLACE_NAMES,
+    CONF_ALERT_GEOFENCE_DWELL_MINUTES: DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
+    CONF_ALERT_MAX_ACCURACY_METERS: DEFAULT_ALERT_MAX_ACCURACY_METERS,
+    CONF_ALERT_HISTORY_RETENTION_DAYS: DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
 }
 
 # Stored settings
@@ -143,8 +186,19 @@ WS_MEMBER_DIAGNOSTICS: Final = f"{DOMAIN}/members/diagnostics"
 WS_TRIPS_QUERY: Final = f"{DOMAIN}/trips/query"
 WS_TRIPS_PURGE: Final = f"{DOMAIN}/trips/purge"
 WS_USERS_LIST: Final = f"{DOMAIN}/users/list"
+WS_PLACES_ADD: Final = f"{DOMAIN}/places/add"
+WS_PLACES_UPDATE: Final = f"{DOMAIN}/places/update"
+WS_PLACES_REMOVE: Final = f"{DOMAIN}/places/remove"
+WS_ALERTS_ADD: Final = f"{DOMAIN}/alerts/add"
+WS_ALERTS_UPDATE: Final = f"{DOMAIN}/alerts/update"
+WS_ALERTS_REMOVE: Final = f"{DOMAIN}/alerts/remove"
+WS_ALERTS_SET_PAUSED: Final = f"{DOMAIN}/alerts/set_paused"
+WS_ALERTS_HISTORY: Final = f"{DOMAIN}/alerts/history"
+WS_ALERTS_HISTORY_CLEAR: Final = f"{DOMAIN}/alerts/history/clear"
+WS_ALERTS_TEST: Final = f"{DOMAIN}/alerts/test"
+WS_NOTIFICATION_TARGETS: Final = f"{DOMAIN}/notifications/targets"
 
-# Snapshot capability flags. Features that are not implemented in 0.2.4
+# Snapshot capability flags. Features that are not implemented in 0.3.0
 # must remain false so the frontend can disable them explicitly.
 CAPABILITIES: Final[dict[str, bool]] = {
     "liveLocations": True,
@@ -155,13 +209,13 @@ CAPABILITIES: Final[dict[str, bool]] = {
     "memberManagement": True,
     "sharingControls": True,
     "tripHistory": True,
-    "savedPlaces": False,
-    "alerts": False,
+    "savedPlaces": True,
+    "alerts": True,
     "safety": False,
     "crashDetection": False,
     "routing": False,
     "geocoding": False,
-    "notifications": False,
+    "notifications": True,
     "history": True,
     "nativeDeviceDiscovery": True,
     "darkStreetMap": True,

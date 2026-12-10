@@ -17,6 +17,10 @@ from homeassistant.core import HomeAssistant, State
 from .companion import resolve_address_entity
 from .const import (
     CAPABILITIES,
+    CONF_ALERT_GEOFENCE_DWELL_MINUTES,
+    CONF_ALERT_HISTORY_RETENTION_DAYS,
+    CONF_ALERT_INCLUDE_PLACE_NAMES,
+    CONF_ALERT_MAX_ACCURACY_METERS,
     CONF_ALLOW_NON_ADMIN_VIEWERS,
     CONF_EXTERNAL_TILES_CONSENT,
     CONF_MAP_ATTRIBUTION,
@@ -26,6 +30,10 @@ from .const import (
     CONF_TRIP_AUTO_LOCATION_REFRESH,
     CONF_TRIP_HISTORY_VISIBILITY,
     CONF_TRIP_RETENTION_DAYS,
+    DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
+    DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
+    DEFAULT_ALERT_INCLUDE_PLACE_NAMES,
+    DEFAULT_ALERT_MAX_ACCURACY_METERS,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
     DEFAULT_EXTERNAL_TILES_CONSENT,
     DEFAULT_MAP_ATTRIBUTION,
@@ -150,6 +158,8 @@ def zone_payloads(hass: HomeAssistant) -> list[dict[str, Any]]:
                 "haZoneEntityId": state.entity_id,
                 "passive": bool(state.attributes.get("passive", False)),
                 "readOnly": True,
+                "source": "ha_zone",
+                "icon": "mdi:home" if category == "home" else "mdi:map-marker",
             }
         )
     zones.sort(key=lambda item: (item["category"] != "home", item["name"].lower()))
@@ -670,10 +680,11 @@ def build_snapshot(
     show_accuracy: bool,
     options: dict[str, Any],
     viewer_is_admin: bool,
+    extra_places: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the complete panel snapshot for one authorized connection."""
     now = datetime.now(UTC)
-    zones = zone_payloads(hass)
+    zones = [*zone_payloads(hass), *(extra_places or [])]
     stale_after = int(options.get(CONF_STALE_AFTER_MINUTES, DEFAULT_STALE_AFTER_MINUTES))
     configured_map_source = str(options.get(CONF_MAP_SOURCE, DEFAULT_MAP_SOURCE))
     legacy_carto = configured_map_source == LEGACY_MAP_SOURCE_CARTO
@@ -744,7 +755,7 @@ def build_snapshot(
             "showAccuracy": show_accuracy,
             "historyRetentionDays": 0,
             "notifications": {
-                "pushEnabled": False,
+                "pushEnabled": True,
                 "criticalSosBypassMute": False,
                 "quietHoursEnabled": False,
                 "quietHoursStart": "00:00",
@@ -767,6 +778,30 @@ def build_snapshot(
                 str(options.get(CONF_TRIP_HISTORY_VISIBILITY))
                 if options.get(CONF_TRIP_HISTORY_VISIBILITY) in TRIP_HISTORY_VISIBILITIES
                 else DEFAULT_TRIP_HISTORY_VISIBILITY
+            ),
+            "alertIncludePlaceNames": bool(
+                options.get(
+                    CONF_ALERT_INCLUDE_PLACE_NAMES,
+                    DEFAULT_ALERT_INCLUDE_PLACE_NAMES,
+                )
+            ),
+            "alertGeofenceDwellMinutes": int(
+                options.get(
+                    CONF_ALERT_GEOFENCE_DWELL_MINUTES,
+                    DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
+                )
+            ),
+            "alertMaxAccuracyMeters": int(
+                options.get(
+                    CONF_ALERT_MAX_ACCURACY_METERS,
+                    DEFAULT_ALERT_MAX_ACCURACY_METERS,
+                )
+            ),
+            "alertHistoryRetentionDays": int(
+                options.get(
+                    CONF_ALERT_HISTORY_RETENTION_DAYS,
+                    DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
+                )
             ),
         },
         "capabilities": dict(CAPABILITIES),

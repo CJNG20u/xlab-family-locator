@@ -464,3 +464,18 @@ def test_very_slow_conflicting_trip_is_unknown_not_cycling() -> None:
     assert trips
     assert trips[0].movement_type == "unknown"
     assert trips[0].movement_source == "conflicting_evidence"
+
+
+def test_impossible_speed_values_are_sanitized() -> None:
+    samples = moving_samples(count=6)
+    samples[2].speed_mph = 500
+    samples[2].speed_source = "speed_sensor"
+    samples[3].speed_mph = -5
+    samples[3].speed_source = "speed_sensor"
+    report = validate_samples(samples, settings())
+    assert report.rejected.get("invalid_speed") == 2
+    assert report.samples[2].speed_mph is None
+    assert report.samples[3].speed_mph is None
+    trips = detect_trips("member_1", samples, settings(), now=samples[-1].timestamp)
+    assert trips
+    assert trips[0].max_speed_mph is None or trips[0].max_speed_mph <= 140

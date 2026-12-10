@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from custom_components.xlab_family_locator.models import MemberConfig
-from custom_components.xlab_family_locator.trip_manager import TripManager
+from custom_components.xlab_family_locator.trip_manager import HistoryQuery, TripManager
 from custom_components.xlab_family_locator.trip_store import TripStore
 from custom_components.xlab_family_locator.trips import (
     TripRecord,
@@ -227,3 +227,23 @@ async def test_history_cache_is_isolated_by_authorization_scope(
         auth_scope="user_a|viewer",
     )
     assert len(manager._cache) == 2
+
+
+def test_history_payload_aggregates_available_and_partial_distances() -> None:
+    available = make_trip("member_1", distance=2.4)
+    available.recorded_distance_miles = 0.8
+    available.distance_estimated = True
+    unavailable = make_trip("member_2", started=START + timedelta(hours=1))
+    unavailable.distance_available = False
+    unavailable.distance_miles = 0.0
+    unavailable.recorded_distance_miles = 0.0
+    unavailable.route_points = []
+    payload = HistoryQuery(
+        [available, unavailable],
+        recorder_available=True,
+    ).payload(0, 10)
+    assert payload["totalDistanceMiles"] == 2.4
+    assert payload["totalRecordedDistanceMiles"] == 0.8
+    assert payload["totalEstimatedDistanceMiles"] == 1.6
+    assert payload["totalDistanceAvailable"] is True
+    assert payload["totalDistancePartial"] is True

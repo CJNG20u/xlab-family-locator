@@ -8,16 +8,23 @@ import { connectionBadge, errorBanner } from '@/components/ui/primitives';
 import panelCss from '@/styles/panel.css?inline';
 import type {
   AddFamilyMemberInput,
+  AlertHistoryResult,
+  AlertInput,
   EntityDiscovery,
   EntityMappingUpdate,
   FamilyLocatorAdapter,
   FamilyLocatorSnapshot,
   HaUser,
   MemberDiagnostics,
+  NotificationTarget,
+  PlaceInput,
+  SavedPlace,
   ScreenId,
+  SmartAlert,
   TripRecord,
   TripHistoryResult,
   SettingsUpdate,
+  Weekday,
 } from '@/types/familyLocator';
 import type { HomeAssistant, PanelInfo, PanelRoute } from '@/types/hass';
 import { renderAlerts } from '@/screens/alerts';
@@ -126,12 +133,56 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public tripsAddressAvailable = false;
   @state() public tripsTotalDistance = 0;
   @state() public tripsTotalDistanceAvailable = true;
+  @state() public tripsTotalRecordedDistance = 0;
+  @state() public tripsTotalEstimatedDistance = 0;
+  @state() public tripsTotalDistancePartial = false;
   @state() public tripsTotalDuration = 0;
   @state() public tripsLimit = 50;
 
   // Places
   @state() public placesSelectedId: string | null = null;
   @state() public placesFocusNonce = 0;
+  @state() public placeEditorOpen = false;
+  @state() public editingPlaceId: string | null = null;
+  @state() public placeName = '';
+  @state() public placeLat = 0;
+  @state() public placeLng = 0;
+  @state() public placeRadius = 100;
+  @state() public placeIcon = 'mdi:map-marker';
+  @state() public placeDescription = '';
+  @state() public placeError: string | null = null;
+  @state() public placeSaving = false;
+  @state() public placePickMode = false;
+  @state() public placePositionSet = false;
+  @state() public pendingRemovePlaceId: string | null = null;
+
+  // Alerts
+  @state() public alertHistory: AlertHistoryResult | null = null;
+  @state() public alertHistoryLoading = false;
+  @state() public alertHistoryError: string | null = null;
+  @state() public alertEditorOpen = false;
+  @state() public editingAlertId: string | null = null;
+  @state() public alertName = '';
+  @state() public alertMemberId = '';
+  @state() public alertType: SmartAlert['triggerType'] = 'arrival';
+  @state() public alertPlaceId = '';
+  @state() public alertScheduledTime = '08:00';
+  @state() public alertBatteryThreshold = 15;
+  @state() public alertUnavailableMinutes = 30;
+  @state() public alertDays: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  @state() public alertActiveStart = '';
+  @state() public alertActiveEnd = '';
+  @state() public alertGraceMinutes = 0;
+  @state() public alertCooldownMinutes = 30;
+  @state() public alertExceptionDates: string[] = [];
+  @state() public alertRecipientIds: string[] = [];
+  @state() public alertPaused = false;
+  @state() public alertError: string | null = null;
+  @state() public alertSaving = false;
+  @state() public pendingRemoveAlertId: string | null = null;
+  @state() public alertTestStatus: string | null = null;
+  @state() public notificationTargets: NotificationTarget[] = [];
+  @state() public notificationTargetsLoading = false;
 
   // Settings / enrollment
   @state() public addMemberOpen = false;
@@ -327,6 +378,9 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.tripsMemberFilter = 'all';
       void this.loadTrips();
     }
+    if (screen === 'alerts') {
+      void this.loadAlertHistory();
+    }
     if (screen === 'settings') {
       void this.loadDiscovery();
       void this.loadUsers();
@@ -380,6 +434,9 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.tripsTotal = result.total;
       this.tripsTotalDistance = result.totalDistanceMiles;
       this.tripsTotalDistanceAvailable = result.totalDistanceAvailable;
+      this.tripsTotalRecordedDistance = result.totalRecordedDistanceMiles;
+      this.tripsTotalEstimatedDistance = result.totalEstimatedDistanceMiles;
+      this.tripsTotalDistancePartial = result.totalDistancePartial;
       this.tripsTotalDuration = result.totalDurationMinutes;
       this.tripsMessage = result.message;
       this.tripsRecorderAvailable = result.recorderAvailable;
@@ -407,6 +464,276 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.tripsSelectedId = tripId;
     this.tripsExpandedId = this.tripsExpandedId === tripId ? null : tripId;
     this.tripsFocusNonce += 1;
+  }
+
+  public async loadAlertHistory(append = false): Promise<void> {
+    if (!this.adapter || !this.snapshot?.viewer.canConfigure || this.alertHistoryLoading) {
+      return;
+    }
+    this.alertHistoryLoading = true;
+    this.alertHistoryError = null;
+    try {
+      const result = await this.adapter.queryAlertHistory(
+        append ? this.alertHistory?.events.length ?? 0 : 0,
+        50
+      );
+      this.alertHistory =
+        append && this.alertHistory
+          ? {
+              ...result,
+              events: [...this.alertHistory.events, ...result.events],
+              total: result.total,
+            }
+          : result;
+    } catch (error) {
+      this.alertHistoryError = this.errorMessage(error);
+    } finally {
+      this.alertHistoryLoading = false;
+    }
+  }
+
+  public async loadNotificationTargets(): Promise<void> {
+    if (!this.adapter || this.notificationTargetsLoading || this.notificationTargets.length) {
+      return;
+    }
+    this.notificationTargetsLoading = true;
+    try {
+      this.notificationTargets = await this.adapter.listNotificationTargets();
+    } catch {
+      this.notificationTargets = [];
+    } finally {
+      this.notificationTargetsLoading = false;
+    }
+  }
+
+  public openAlertEditor(alert?: SmartAlert, placeId?: string): void {
+    if (!this.snapshot) return;
+    this.alertEditorOpen = true;
+    this.alertError = null;
+    this.alertTestStatus = null;
+    this.editingAlertId = alert?.id ?? null;
+    const firstMember = this.snapshot.members[0];
+    this.alertName = alert?.name ?? '';
+    this.alertMemberId = alert?.memberId ?? firstMember?.id ?? '';
+    this.alertType = alert?.triggerType ?? 'arrival';
+    this.alertPlaceId = alert?.placeId ?? placeId ?? this.snapshot.places[0]?.id ?? '';
+    this.alertScheduledTime = alert?.scheduledTime ?? '08:00';
+    this.alertBatteryThreshold = alert?.batteryThreshold ?? 15;
+    this.alertUnavailableMinutes = alert?.unavailableMinutes ?? 30;
+    this.alertDays = alert ? [...alert.days] : ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    this.alertActiveStart = alert?.activeStart ?? '';
+    this.alertActiveEnd = alert?.activeEnd ?? '';
+    this.alertGraceMinutes = alert?.graceMinutes ?? 0;
+    this.alertCooldownMinutes = alert?.cooldownMinutes ?? 30;
+    this.alertExceptionDates = alert ? [...alert.exceptionDates] : [];
+    this.alertRecipientIds = alert ? [...alert.recipientMemberIds] : this.alertMemberId ? [this.alertMemberId] : [];
+    this.alertPaused = alert?.paused ?? false;
+    void this.loadNotificationTargets();
+  }
+
+  public closeAlertEditor(): void {
+    this.alertEditorOpen = false;
+    this.editingAlertId = null;
+    this.alertError = null;
+    this.alertTestStatus = null;
+  }
+
+  private alertPayload(): AlertInput {
+    const placeTypes = ['arrival', 'departure', 'scheduled_arrival', 'scheduled_departure'];
+    const locationTypes = ['location_unavailable', 'location_restored'];
+    return {
+      name: this.alertName.trim(),
+      member_id: this.alertMemberId,
+      alert_type: this.alertType,
+      place_id: placeTypes.includes(this.alertType) ? this.alertPlaceId || null : null,
+      scheduled_time: ['scheduled_arrival', 'scheduled_departure'].includes(this.alertType)
+        ? this.alertScheduledTime
+        : null,
+      battery_threshold: this.alertType === 'low_battery' ? Number(this.alertBatteryThreshold) : null,
+      unavailable_minutes: locationTypes.includes(this.alertType)
+        ? Number(this.alertUnavailableMinutes)
+        : null,
+      days: this.alertDays,
+      active_start: this.alertActiveStart || null,
+      active_end: this.alertActiveEnd || null,
+      grace_minutes: Number(this.alertGraceMinutes) || 0,
+      cooldown_minutes: Number(this.alertCooldownMinutes) || 0,
+      exception_dates: this.alertExceptionDates,
+      recipient_member_ids: this.alertRecipientIds,
+    };
+  }
+
+  public async saveAlert(): Promise<void> {
+    if (!this.adapter || this.alertSaving) return;
+    if (!this.alertName.trim()) {
+      this.alertError = 'Alert name is required.';
+      return;
+    }
+    if (!this.alertMemberId) {
+      this.alertError = 'Select a family member.';
+      return;
+    }
+    if (this.alertRecipientIds.length === 0) {
+      this.alertError = 'Select at least one notification recipient.';
+      return;
+    }
+    this.alertSaving = true;
+    this.alertError = null;
+    try {
+      if (this.editingAlertId) {
+        await this.adapter.updateAlert(this.editingAlertId, this.alertPayload());
+      } else {
+        await this.adapter.addAlert(this.alertPayload());
+      }
+      this.showToast('Alert saved');
+      this.closeAlertEditor();
+      await this.loadAlertHistory();
+    } catch (error) {
+      this.alertError = this.errorMessage(error);
+    } finally {
+      this.alertSaving = false;
+    }
+  }
+
+  public async toggleAlertPaused(alert: SmartAlert): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.setAlertPaused(alert.id, !alert.paused);
+      this.showToast(alert.paused ? 'Alert resumed' : 'Alert paused');
+      await this.loadAlertHistory();
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async removeAlert(alertId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.removeAlert(alertId);
+      this.pendingRemoveAlertId = null;
+      this.showToast('Alert deleted');
+      await this.loadAlertHistory();
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async testAlert(alertId: string): Promise<void> {
+    if (!this.adapter) return;
+    this.alertTestStatus = 'Sending test notification…';
+    try {
+      const result = await this.adapter.testAlert(alertId);
+      this.alertTestStatus = `${result.result} · ${result.sent}/${result.requested} sent to service`;
+      this.showToast(
+        result.result === 'sent' ? 'Test notification sent to service' : this.alertTestStatus,
+        result.result === 'failed' ? 'error' : 'success'
+      );
+    } catch (error) {
+      this.alertTestStatus = this.errorMessage(error);
+      this.showToast(this.alertTestStatus, 'error');
+    }
+  }
+
+  public async clearAlertHistory(): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      const result = await this.adapter.clearAlertHistory();
+      this.showToast(`${result.removed} alert history entries cleared`);
+      await this.loadAlertHistory();
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public toggleAlertDay(day: Weekday): void {
+    this.alertDays = this.alertDays.includes(day)
+      ? this.alertDays.filter((item) => item !== day)
+      : [...this.alertDays, day];
+  }
+
+  public toggleAlertRecipient(memberId: string): void {
+    this.alertRecipientIds = this.alertRecipientIds.includes(memberId)
+      ? this.alertRecipientIds.filter((item) => item !== memberId)
+      : [...this.alertRecipientIds, memberId];
+  }
+
+  public openPlaceEditor(place?: SavedPlace): void {
+    if (!this.snapshot) return;
+    this.placeEditorOpen = true;
+    this.placeError = null;
+    this.pendingRemovePlaceId = null;
+    this.editingPlaceId = place?.source === 'custom' ? place.id : null;
+    this.placeName = place?.source === 'custom' ? place.name : '';
+    this.placeLat = place?.source === 'custom' ? place.lat : this.snapshot.members.find((m) => m.location)?.location?.lat ?? 0;
+    this.placeLng = place?.source === 'custom' ? place.lng : this.snapshot.members.find((m) => m.location)?.location?.lng ?? 0;
+    this.placeRadius = place?.radiusMeters ?? 100;
+    this.placeIcon = place?.icon ?? 'mdi:map-marker';
+    this.placeDescription = place?.description ?? '';
+    this.placePositionSet = Boolean(place?.source === 'custom' || this.snapshot.members.find((m) => m.location)?.location);
+    this.placePickMode = true;
+  }
+
+  public closePlaceEditor(): void {
+    this.placeEditorOpen = false;
+    this.editingPlaceId = null;
+    this.placeError = null;
+    this.placePickMode = false;
+    this.placePositionSet = false;
+  }
+
+  public pickPlaceOnMap(lng: number, lat: number): void {
+    if (!this.placeEditorOpen) return;
+    this.placeLng = Number(lng.toFixed(6));
+    this.placeLat = Number(lat.toFixed(6));
+    this.placePositionSet = true;
+    this.showToast('Map pin set for new place');
+  }
+
+  public async savePlace(): Promise<void> {
+    if (!this.adapter || this.placeSaving) return;
+    if (!this.placeName.trim()) {
+      this.placeError = 'Place name is required.';
+      return;
+    }
+    if (!this.placePositionSet) {
+      this.placeError = 'Choose a map position for this place.';
+      return;
+    }
+    this.placeSaving = true;
+    this.placeError = null;
+    const payload: PlaceInput = {
+      name: this.placeName.trim(),
+      lat: this.placeLat,
+      lng: this.placeLng,
+      radius_meters: Number(this.placeRadius),
+      icon: this.placeIcon,
+      description: this.placeDescription.trim(),
+    };
+    try {
+      if (this.editingPlaceId) {
+        await this.adapter.updatePlace(this.editingPlaceId, payload);
+      } else {
+        const place = await this.adapter.addPlace(payload);
+        this.placesSelectedId = place.id;
+      }
+      this.showToast('Place saved');
+      this.closePlaceEditor();
+    } catch (error) {
+      this.placeError = this.errorMessage(error);
+    } finally {
+      this.placeSaving = false;
+    }
+  }
+
+  public async removePlace(placeId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.removePlace(placeId);
+      this.pendingRemovePlaceId = null;
+      this.showToast('Custom place deleted');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
   }
 
   public async loadUsers(): Promise<void> {

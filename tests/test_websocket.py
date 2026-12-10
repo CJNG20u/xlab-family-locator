@@ -467,3 +467,99 @@ async def test_member_diagnostics_are_admin_only_and_privacy_safe(
     result = await viewer.receive_json()
     assert result["success"] is False
     assert result["error"]["code"] == "unauthorized"
+
+
+async def test_custom_places_alerts_and_history_over_websocket(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    add_phone_states(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 100, **MEMBER_ADD})
+    member_id = (await client.receive_json())["result"]["memberId"]
+
+    await client.send_json(
+        {
+            "id": 101,
+            "type": "xlab_family_locator/places/add",
+            "name": "Synthetic School",
+            "lat": 45.51,
+            "lng": -122.59,
+            "radius_meters": 150,
+            "icon": "mdi:school",
+            "description": "Synthetic",
+        }
+    )
+    place = (await client.receive_json())["result"]["place"]
+    assert place["source"] == "custom"
+
+    await client.send_json(
+        {
+            "id": 102,
+            "type": "xlab_family_locator/alerts/add",
+            "name": "Arrival test",
+            "member_id": member_id,
+            "alert_type": "arrival",
+            "place_id": place["id"],
+            "recipient_member_ids": [member_id],
+            "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        }
+    )
+    alert = (await client.receive_json())["result"]["alert"]
+    assert alert["placeId"] == place["id"]
+
+    await client.send_json({"id": 103, "type": WS_GET_SNAPSHOT})
+    snapshot = (await client.receive_json())["result"]
+    assert any(item["id"] == place["id"] for item in snapshot["places"])
+    assert any(item["id"] == alert["id"] for item in snapshot["alerts"])
+
+    await client.send_json(
+        {
+            "id": 104,
+            "type": "xlab_family_locator/alerts/test",
+            "alert_id": alert["id"],
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is True
+    assert result["result"]["result"] == "failed"
+
+    await client.send_json({"id": 105, "type": "xlab_family_locator/alerts/history"})
+    history = (await client.receive_json())["result"]
+    assert history["total"] == 1
+    assert history["events"][0]["result"] == "failed"
+
+    # Removing the place removes dependent rules.
+    await client.send_json(
+        {
+            "id": 106,
+            "type": "xlab_family_locator/places/remove",
+            "place_id": place["id"],
+        }
+    )
+    assert (await client.receive_json())["success"] is True
+    await client.send_json({"id": 107, "type": WS_GET_SNAPSHOT})
+    snapshot = (await client.receive_json())["result"]
+    assert not any(item["id"] == alert["id"] for item in snapshot["alerts"])
+
+    viewer = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await viewer.send_json(
+        {
+            "id": 108,
+            "type": "xlab_family_locator/places/add",
+            "name": "Unauthorized",
+            "lat": 0,
+            "lng": 0,
+            "radius_meters": 100,
+        }
+    )
+    denied = await viewer.receive_json()
+    assert denied["success"] is False
+    assert denied["error"]["code"] == "unauthorized"
+
+    await viewer.send_json({"id": 109, "type": "xlab_family_locator/alerts/history"})
+    denied = await viewer.receive_json()
+    assert denied["success"] is False
+    assert denied["error"]["code"] == "unauthorized"

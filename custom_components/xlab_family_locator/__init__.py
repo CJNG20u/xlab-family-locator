@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .alert_store import AlertStore
 from .const import (
     CONF_EXTERNAL_TILES_CONSENT,
     CONF_MAP_ATTRIBUTION,
@@ -84,6 +85,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await store.async_remove()
     trip_store = TripStore(hass, entry.entry_id)
     await trip_store.async_remove()
+    alert_store = AlertStore(hass, entry.entry_id)
+    await alert_store.async_remove()
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:

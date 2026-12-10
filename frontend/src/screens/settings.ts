@@ -841,8 +841,8 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
 
           <div class="border-t border-white/[0.06] pt-2">
             ${toggleSwitch({
-              label: 'Show Home Assistant zone geofences',
-              description: 'Uses real zone centers and radii. No fictional geography is drawn.',
+              label: 'Show place geofences',
+              description: 'Uses real Home Assistant zones and integration-owned custom place centers/radii. No fictional geography is drawn.',
               checked: snapshot.settings.showPlaceGeofences,
               disabled: !canConfigure,
               onChange: (value) => void panel.updateSettings({ show_place_geofences: value }),

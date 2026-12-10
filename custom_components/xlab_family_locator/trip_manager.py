@@ -306,6 +306,19 @@ class HistoryQuery:
                 2,
             ),
             "totalDistanceAvailable": any(trip.distance_available for trip in self.trips),
+            "totalRecordedDistanceMiles": round(
+                sum(trip.recorded_distance_miles for trip in self.trips if trip.distance_available),
+                2,
+            ),
+            "totalEstimatedDistanceMiles": round(
+                sum(
+                    max(0.0, trip.distance_miles - trip.recorded_distance_miles)
+                    for trip in self.trips
+                    if trip.distance_available and trip.distance_estimated
+                ),
+                2,
+            ),
+            "totalDistancePartial": any(not trip.distance_available for trip in self.trips),
             "totalDurationMinutes": round(sum(trip.duration_minutes for trip in self.trips), 1),
             "offset": max(0, offset),
             "limit": min(max(1, limit), TRIP_QUERY_MAX_LIMIT),

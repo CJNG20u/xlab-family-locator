@@ -89,6 +89,14 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
     snapshot.settings.unitSystem
   );
   const totalDuration = formatDuration(Math.round(panel.tripsTotalDuration));
+  const totalRecordedDistance = formatDistance(
+    panel.tripsTotalRecordedDistance,
+    snapshot.settings.unitSystem
+  );
+  const totalEstimatedDistance = formatDistance(
+    panel.tripsTotalEstimatedDistance,
+    snapshot.settings.unitSystem
+  );
 
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
@@ -114,8 +122,11 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
             <div>
               <h2 class="text-sm font-semibold text-zinc-100">Trip History</h2>
               <p class="mt-0.5 text-xs tabular-nums text-zinc-400">
-                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${panel.tripsTotalDistanceAvailable ? totalDistance : 'Distance unavailable'} · ${totalDuration}
+                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${panel.tripsTotalDistanceAvailable ? `${totalDistance}${panel.tripsTotalDistancePartial ? ' partial total' : ''}` : 'Distance unavailable'} · ${totalDuration}
               </p>
+              ${panel.tripsTotalDistanceAvailable && (panel.tripsTotalEstimatedDistance > 0 || panel.tripsTotalDistancePartial)
+                ? html`<p class="mt-0.5 text-[10px] text-zinc-500">Recorded ${totalRecordedDistance} · Estimated across gaps ${totalEstimatedDistance}${panel.tripsTotalDistancePartial ? ' · some trips lack distance' : ''}</p>`
+                : nothing}
             </div>
             <button
               type="button"

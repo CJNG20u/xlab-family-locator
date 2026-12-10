@@ -34,7 +34,11 @@
           "trip_max_gap_minutes": "Maximum gap between GPS samples (minutes)",
           "trip_history_retention_days": "Integration-owned trip history retention",
           "trip_history_visibility": "Trip history visibility",
-          "trip_auto_location_refresh": "Request a native location update during active trips (best effort, at most every 15 minutes and within the 5/hour limit)"
+          "trip_auto_location_refresh": "Request a native location update during active trips (best effort, at most every 15 minutes and within the 5/hour limit)",
+          "alert_include_place_names": "Include place names in notifications (no coordinates or street addresses)",
+          "alert_geofence_dwell_minutes": "Geofence dwell time before confirming arrival or departure (minutes)",
+          "alert_max_accuracy_meters": "Maximum GPS accuracy for geofence transitions (meters)",
+          "alert_history_retention_days": "Alert history retention"
         }
       }
     },

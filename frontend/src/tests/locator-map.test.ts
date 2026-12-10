@@ -136,6 +136,10 @@ const settings: LocatorSettings = {
   tripRetentionDays: 90,
   tripAutoLocationRefresh: false,
   tripHistoryVisibility: 'admins',
+  alertIncludePlaceNames: true,
+  alertGeofenceDwellMinutes: 2,
+  alertMaxAccuracyMeters: 100,
+  alertHistoryRetentionDays: 90,
 };
 
 const member: FamilyMember = {

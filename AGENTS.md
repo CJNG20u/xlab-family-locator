@@ -42,6 +42,9 @@ custom_components/xlab_family_locator/
   auth.py                  Server-side authorization helpers
   companion.py             Native mobile_app grouping + notify target resolution
   discovery.py             Coordinate-free entity discovery
+  alerts.py                Alert/place models + schedule validation
+  alert_store.py           Alert rules, places, runtime state and history
+  alert_manager.py         Geofence, schedule, battery, health and notification engine
   websocket_api.py         Authenticated WebSocket commands
   config_flow.py           Graphical setup + options flow
   panel.py                 Static assets + sidebar panel registration
@@ -90,7 +93,7 @@ The original AI Studio React prototype is preserved in Git history under the tag
 - `members` contains only explicitly enrolled participants.
 - `places` contains real `zone.*` entities, read-only.
 - `members` may include native Companion device IDs and geocoded-address sensor mappings. Old stored members remain valid without these fields.
-- `trips` contains only currently active detected trips in v0.2.x. Completed and historical trips are queried separately through the authorized `trips/query` command. `alerts` remains an empty array. Never fill either with demonstration data.
+- `trips` contains only currently active detected trips in v0.3.x. Completed and historical trips are queried separately through the authorized `trips/query` command. `alerts` contains locally stored alert rules for administrators; viewers receive no rules and no demonstration data is ever used.
 - `capabilities` flags truthfully describe implemented features. Unsupported features must be `false`.
 - `viewer` describes the authenticated user’s server-authoritative permissions.
 - `settings` reflects local configuration; it does not claim features that do not exist.
@@ -115,6 +118,11 @@ All commands are namespaced `xlab_family_locator/*`.
 | `trips/purge` | admin | Delete integration-owned trip records |
 | `users/list` | admin | List HA users for optional self-history mapping |
 | `members/diagnostics` | admin | Privacy-safe per-device tracking diagnostics |
+| `places/add`, `places/update`, `places/remove` | admin | Manage integration-owned custom places |
+| `alerts/add`, `alerts/update`, `alerts/remove`, `alerts/set_paused` | admin | Manage alert rules |
+| `alerts/history`, `alerts/history/clear` | admin | View or clear bounded alert history |
+| `alerts/test` | admin | Best-effort notification test |
+| `notifications/targets` | admin | List enrolled Companion recipients |
 
 - Commands are registered in `async_setup`.
 - Every handler resolves the loaded data object and fails closed with `not_found` after unload.
@@ -166,12 +174,16 @@ These are release blockers, not suggestions.
 13. **Never claim end-to-end encryption.** The UI says “Local HA”, not E2EE.
 14. **Pausing sharing is integration-level only.** The UI and docs must state that it does not disable Companion app collection.
 15. **No fabricated safety data.** No simulated SOS, crash detection, notifications, trips or emergency services.
-16. **No external routing/geocoding without explicit opt-in.** v0.2.x performs neither.
+16. **No external routing/geocoding without explicit opt-in.** v0.3.x performs neither.
 17. **External map tiles are opt-in and documented.** Default is no basemap requests.
 18. **No telemetry, analytics, ads or phone-home behaviour.**
 19. **Keep dependencies minimal.** Remove unused packages (React, Google GenAI, Express, dotenv, etc.).
 20. **Stop background dev servers and temporary test containers after work.** Never run destructive global Docker cleanup.
 21. **Trip-history authorization is server-side and per member.** Do not expose history before enrollment. Viewers can never query, purge or change another member’s history unless explicitly allowed.
+22. **Alert configuration and history are administrator-only.** Validate member consent, recipient enrollment and place existence server-side. Recheck consent and sharing immediately before every notification.
+23. **Never accept arbitrary notification service names from clients.** Resolve only official Companion notify targets for enrolled recipients.
+24. **Do not claim confirmed delivery.** Record service acceptance, partial failure or failure. Never call it delivered without device evidence.
+25. **Never include GPS coordinates or full street addresses in notifications.** Place names are optional through the privacy setting.
 
 ---
 
@@ -220,6 +232,18 @@ These are release blockers, not suggestions.
 - Recorder unavailability, exclusions, purge and truncation must be reported honestly; never fabricate missing history.
 - Deleting integration records must not claim to purge Recorder.
 
+### Alert and geofence semantics
+
+- Alerts are local, event-driven and persisted in a separate integration-owned store.
+- Native HA zones are read-only. Custom places are integration-owned and must be labelled distinctly.
+- Geofence transitions require fresh coordinates, acceptable accuracy and dwell-time persistence. GPS drift must not fire arrivals or departures.
+- Unavailable/unknown/stale locations never imply departure. Baseline confirmed zone state after restart to avoid false alerts.
+- Scheduled alerts use the Home Assistant timezone, support weekdays, exceptions, grace periods, midnight-crossing windows and fire at most once per occurrence.
+- Battery alerts trigger on threshold crossings and reset after recovery or charging.
+- Location-health alerts distinguish stale updates from unavailable trackers and never claim a phone is powered off.
+- Notification recipients are enrolled members with official Companion targets. Notification history records requested/sent-to-service/partial/failed/skipped, never confirmed delivery.
+- Alert history is bounded, local and never modifies Recorder.
+
 ---
 
 ## 6. Map rules
@@ -238,8 +262,10 @@ These are release blockers, not suggestions.
 - Maintain OpenStreetMap, OpenMapTiles and OpenFreeMap attribution on OpenFreeMap maps. Render one compact attribution control; do not duplicate credits through both TileJSON/source attribution and `customAttribution`.
 - On map style/tile failure, show a clear error with Retry and an administrator action to switch to Offline AMOLED. Never leave a silent broken map.
 - Respect provider attribution and tile usage policies.
-- Do not send coordinates to routing or geocoding services in v0.2.x.
+- Do not send coordinates to routing or geocoding services in v0.3.x.
 - Historical trip routes must use the same map component, never fictional geometry, and must show recorded segments, individual GPS points and labelled GPS gaps separately. Selecting or expanding a trip must send that route to the map and refit bounds.
+- Place circles, labels and icons must remain distinguishable from live member markers. Native zones and custom places must be visually distinct.
+- Provider attribution must remain readable on narrow screens; do not truncate or remove legal credits.
 - Route legends must not overlay MapLibre/provider attribution. Render the legend outside the map overlay while keeping all required credits visible.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
 - Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
@@ -249,6 +275,7 @@ These are release blockers, not suggestions.
 ## 7. UI/UX rules
 
 - Preserve all seven screen layouts: Overview, Live Drive, Trips, Alerts, Places, Safety, Settings.
+- Alerts and Places are functional. Alert rules, custom places and history remain administrator-only and deny-by-default.
 - Preserve the compact panel header, desktop tab navigation, mobile five-tab bottom navigation, SOS button and brand mark.
 - The Home Assistant native sidebar must remain accessible. On narrow screens, show the sidebar menu button.
 - Respect safe areas with `env(safe-area-inset-bottom)` and dynamic viewport units.
@@ -327,6 +354,12 @@ Every release candidate must pass:
 - Slow-traffic driving, missing activity, conflicting activity/speed, cycling/driving differentiation and route-confidence thresholds.
 - Historical trip selection propagates the selected route to the map and refits bounds.
 - Privacy-safe diagnostics contain no coordinates or addresses.
+- Alert/place CRUD authorization, validation and custom-place persistence.
+- Arrival/departure hysteresis, drift, overlapping zones, stale/unavailable handling and restart baselining.
+- Scheduled weekday/timezone/midnight-window evaluation and once-per-occurrence behavior.
+- Battery threshold crossing/recovery/charging, notification cooldown and service failure history.
+- Consent revocation before delivery and viewer denial for alert creation/history.
+- Trip distance aggregation, partial totals and impossible speed sanitization.
 - HA unit-system default resolution.
 - Geocoded address label handling.
 - Old member config without new device/address fields.
@@ -379,17 +412,24 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ---
 
-## 12. Version 0.2.x scope discipline
+## 12. Version 0.3.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling, privacy-safe tracking diagnostics, evidence-weighted movement classification and route-confidence reporting.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling, privacy-safe tracking diagnostics, evidence-weighted movement classification and route-confidence reporting, smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation and speed sanitization.
 
-**Explicitly not implemented:** routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, continuous GPS recording, Recorder purge, per-screen viewer permissions, OwnTracks, offline recovery.
+**Explicitly not implemented:** routing/ETA, SOS, emergency contacts, crash detection, continuous GPS recording, Recorder purge, personal history deletion, per-screen viewer permissions, OwnTracks, offline recovery.
 
-Do not expand beyond v0.2.x in this release line. Do not simulate unfinished features.
+Do not expand beyond v0.3.x in this release line. Do not simulate unfinished features.
 
 ---
 
 ## 13. Roadmap
+
+### v0.3.0 — implemented
+- Smart alerts and native Companion notifications.
+- Geofencing with dwell/hysteresis and restart baselining.
+- Custom saved places distinct from native HA zones.
+- Bounded local alert history and privacy controls.
+- Trip distance aggregation and speed validation.
 
 ### v0.2.4 — implemented
 - Evidence-weighted movement classification with slow-traffic and conflict handling.
@@ -411,14 +451,6 @@ Do not expand beyond v0.2.x in this release line. Do not simulate unfinished fea
 - Live active-trip interface.
 - Per-member trip-history permissions.
 - Integration-owned trip retention and purge.
-
-### v0.3.0
-- Saved places and editing.
-- Geofencing.
-- Arrival/departure notifications.
-- Scheduled location alerts.
-- Low-battery notifications.
-- Optional routing and ETA providers with explicit opt-in and privacy documentation.
 
 ### v0.4.0
 - Manual SOS with explicit confirmation.

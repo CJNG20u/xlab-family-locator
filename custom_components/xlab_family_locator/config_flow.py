@@ -11,6 +11,15 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
+    ALERT_ACCURACY_MAX_METERS,
+    ALERT_ACCURACY_MIN_METERS,
+    ALERT_GEOFENCE_DWELL_MINUTES_MAX,
+    ALERT_GEOFENCE_DWELL_MINUTES_MIN,
+    ALERT_HISTORY_RETENTION_OPTIONS,
+    CONF_ALERT_GEOFENCE_DWELL_MINUTES,
+    CONF_ALERT_HISTORY_RETENTION_DAYS,
+    CONF_ALERT_INCLUDE_PLACE_NAMES,
+    CONF_ALERT_MAX_ACCURACY_METERS,
     CONF_ALLOW_NON_ADMIN_VIEWERS,
     CONF_EXTERNAL_TILES_CONSENT,
     CONF_MAP_ATTRIBUTION,
@@ -25,6 +34,10 @@ from .const import (
     CONF_TRIP_MIN_MOVEMENT_MINUTES,
     CONF_TRIP_RETENTION_DAYS,
     CONF_TRIP_STATIONARY_MINUTES,
+    DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
+    DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
+    DEFAULT_ALERT_INCLUDE_PLACE_NAMES,
+    DEFAULT_ALERT_MAX_ACCURACY_METERS,
     DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
     DEFAULT_EXTERNAL_TILES_CONSENT,
     DEFAULT_MAP_ATTRIBUTION,
@@ -150,6 +163,51 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[str(days) for days in TRIP_RETENTION_DAYS_OPTIONS],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
+                CONF_ALERT_INCLUDE_PLACE_NAMES,
+                default=options.get(
+                    CONF_ALERT_INCLUDE_PLACE_NAMES,
+                    DEFAULT_ALERT_INCLUDE_PLACE_NAMES,
+                ),
+            ): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_ALERT_GEOFENCE_DWELL_MINUTES,
+                default=options.get(
+                    CONF_ALERT_GEOFENCE_DWELL_MINUTES,
+                    DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
+                ),
+            ): _number_selector(
+                minimum=ALERT_GEOFENCE_DWELL_MINUTES_MIN,
+                maximum=ALERT_GEOFENCE_DWELL_MINUTES_MAX,
+                step=1,
+                unit="min",
+            ),
+            vol.Optional(
+                CONF_ALERT_MAX_ACCURACY_METERS,
+                default=options.get(
+                    CONF_ALERT_MAX_ACCURACY_METERS,
+                    DEFAULT_ALERT_MAX_ACCURACY_METERS,
+                ),
+            ): _number_selector(
+                minimum=ALERT_ACCURACY_MIN_METERS,
+                maximum=ALERT_ACCURACY_MAX_METERS,
+                step=5,
+                unit="m",
+            ),
+            vol.Optional(
+                CONF_ALERT_HISTORY_RETENTION_DAYS,
+                default=str(
+                    options.get(
+                        CONF_ALERT_HISTORY_RETENTION_DAYS,
+                        DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
+                    )
+                ),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[str(days) for days in ALERT_HISTORY_RETENTION_OPTIONS],
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),

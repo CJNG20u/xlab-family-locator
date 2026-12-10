@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
+from .alerts import AlertValidationError
 from .auth import get_loaded_data, is_active_admin
 from .const import (
     MAP_SOURCES,
@@ -16,6 +17,13 @@ from .const import (
     TRIP_QUERY_DEFAULT_LIMIT,
     TRIP_QUERY_MAX_LIMIT,
     UNIT_SYSTEMS,
+    WS_ALERTS_ADD,
+    WS_ALERTS_HISTORY,
+    WS_ALERTS_HISTORY_CLEAR,
+    WS_ALERTS_REMOVE,
+    WS_ALERTS_SET_PAUSED,
+    WS_ALERTS_TEST,
+    WS_ALERTS_UPDATE,
     WS_DISCOVER_ENTITIES,
     WS_GET_SNAPSHOT,
     WS_MAP_SOURCE_UPDATE,
@@ -25,6 +33,10 @@ from .const import (
     WS_MEMBER_REQUEST_LOCATION,
     WS_MEMBER_SET_SHARING,
     WS_MEMBER_UPDATE,
+    WS_NOTIFICATION_TARGETS,
+    WS_PLACES_ADD,
+    WS_PLACES_REMOVE,
+    WS_PLACES_UPDATE,
     WS_SETTINGS_UPDATE,
     WS_SUBSCRIBE,
     WS_TRIPS_PURGE,
@@ -258,6 +270,7 @@ async def websocket_member_remove(
     if not removed:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Member not found")
         return
+    data.async_notify()
     connection.send_result(msg["id"], {"removed": True})
 
 
@@ -351,6 +364,7 @@ async def websocket_member_request_location(
     except LocationRequestUnavailable as err:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, str(err))
         return
+    data.async_notify()
     connection.send_result(msg["id"], result)
 
 
@@ -407,7 +421,340 @@ async def websocket_member_diagnostics(
     except PermissionError:
         _send_unauthorized(connection, msg)
         return
+    data.async_notify()
     connection.send_result(msg["id"], result)
+
+
+PLACE_ADD_SCHEMA = {
+    vol.Required("type"): WS_PLACES_ADD,
+    vol.Required("name"): str,
+    vol.Required("lat"): vol.Coerce(float),
+    vol.Required("lng"): vol.Coerce(float),
+    vol.Required("radius_meters"): vol.Coerce(float),
+    vol.Optional("icon", default="mdi:map-marker"): str,
+    vol.Optional("description", default=""): str,
+}
+
+PLACE_UPDATE_SCHEMA = {
+    vol.Required("type"): WS_PLACES_UPDATE,
+    vol.Required("place_id"): str,
+    vol.Optional("name"): str,
+    vol.Optional("lat"): vol.Coerce(float),
+    vol.Optional("lng"): vol.Coerce(float),
+    vol.Optional("radius_meters"): vol.Coerce(float),
+    vol.Optional("icon"): str,
+    vol.Optional("description"): str,
+}
+
+ALERT_COMMON_FIELDS = {
+    vol.Optional("place_id"): vol.Any(None, str),
+    vol.Optional("scheduled_time"): vol.Any(None, str),
+    vol.Optional("battery_threshold"): vol.Any(None, int),
+    vol.Optional("unavailable_minutes"): vol.Any(None, int),
+    vol.Optional("days"): [str],
+    vol.Optional("active_start"): vol.Any(None, str),
+    vol.Optional("active_end"): vol.Any(None, str),
+    vol.Optional("grace_minutes"): int,
+    vol.Optional("cooldown_minutes"): int,
+    vol.Optional("exception_dates"): [str],
+    vol.Optional("paused"): bool,
+}
+
+ALERT_FIELDS = {
+    vol.Optional("name"): str,
+    vol.Optional("member_id"): str,
+    vol.Optional("alert_type"): str,
+    vol.Optional("recipient_member_ids"): [str],
+    **ALERT_COMMON_FIELDS,
+}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(PLACE_ADD_SCHEMA)
+@websocket_api.async_response
+async def websocket_place_add(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create an integration-owned custom place."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        place = await data.alert_manager.async_add_place(
+            {key: value for key, value in msg.items() if key not in ("id", "type")}
+        )
+    except AlertValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"place": place.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(PLACE_UPDATE_SCHEMA)
+@websocket_api.async_response
+async def websocket_place_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Update an integration-owned custom place."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        place = await data.alert_manager.async_update_place(
+            msg["place_id"],
+            {key: value for key, value in msg.items() if key not in ("id", "type", "place_id")},
+        )
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Place not found")
+        return
+    except AlertValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"place": place.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_PLACES_REMOVE,
+        vol.Required("place_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_place_remove(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a custom place and any rules that reference it."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    removed = await data.alert_manager.async_remove_place(msg["place_id"])
+    if not removed:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Place not found")
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"removed": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ALERTS_ADD,
+        vol.Required("name"): str,
+        vol.Required("member_id"): str,
+        vol.Required("alert_type"): str,
+        vol.Required("recipient_member_ids"): [str],
+        **ALERT_COMMON_FIELDS,
+    }
+)
+@websocket_api.async_response
+async def websocket_alert_add(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create an alert rule."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        rule = await data.alert_manager.async_add_alert(
+            {key: value for key, value in msg.items() if key not in ("id", "type")},
+            data.store.members,
+        )
+    except AlertValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"alert": rule.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ALERTS_UPDATE,
+        vol.Required("alert_id"): str,
+        **ALERT_FIELDS,
+    }
+)
+@websocket_api.async_response
+async def websocket_alert_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Update an alert rule."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        rule = await data.alert_manager.async_update_alert(
+            msg["alert_id"],
+            {key: value for key, value in msg.items() if key not in ("id", "type", "alert_id")},
+            data.store.members,
+        )
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Alert not found")
+        return
+    except AlertValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"alert": rule.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ALERTS_REMOVE,
+        vol.Required("alert_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_alert_remove(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete an alert rule."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    removed = await data.alert_manager.async_remove_alert(msg["alert_id"])
+    if not removed:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Alert not found")
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"removed": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ALERTS_SET_PAUSED,
+        vol.Required("alert_id"): str,
+        vol.Required("paused"): bool,
+    }
+)
+@websocket_api.async_response
+async def websocket_alert_set_paused(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Pause or resume an alert rule."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        rule = await data.alert_manager.async_set_alert_paused(msg["alert_id"], msg["paused"])
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Alert not found")
+        return
+    except AlertValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"alert": rule.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ALERTS_HISTORY,
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=100)),
+    }
+)
+@websocket_api.async_response
+async def websocket_alert_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return bounded, admin-only alert event history."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    connection.send_result(
+        msg["id"],
+        data.alert_manager.history_payload(msg["offset"], msg["limit"]),
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_ALERTS_HISTORY_CLEAR})
+@websocket_api.async_response
+async def websocket_alert_history_clear(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Clear integration-owned alert history."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    removed = await data.alert_manager.async_clear_history()
+    data.async_notify()
+    connection.send_result(msg["id"], {"removed": removed})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ALERTS_TEST,
+        vol.Required("alert_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_alert_test(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send a best-effort test notification to an alert's recipients."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        result = await data.alert_manager.async_test_notification(
+            msg["alert_id"], data.store.members, data.options
+        )
+    except KeyError as err:
+        connection.send_error(
+            msg["id"],
+            websocket_api.ERR_NOT_FOUND,
+            "Alert or member not found" if "alert" in str(err) else "Member not found",
+        )
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_NOTIFICATION_TARGETS})
+@websocket_api.async_response
+async def websocket_notification_targets(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List enrolled Companion notification recipients without service names."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    connection.send_result(
+        msg["id"],
+        {"targets": data.alert_manager.notification_targets(data.store.members)},
+    )
 
 
 @callback
@@ -456,6 +803,7 @@ async def websocket_trips_query(
     except PermissionError:
         _send_unauthorized(connection, msg)
         return
+    data.async_notify()
     connection.send_result(msg["id"], result)
 
 
@@ -477,6 +825,7 @@ async def websocket_trips_purge(
     if data is None:
         return
     removed = await data.async_purge_member_trips(msg["member_id"])
+    data.async_notify()
     connection.send_result(msg["id"], {"removed": removed})
 
 
@@ -521,6 +870,17 @@ COMMANDS = (
     websocket_map_set_source,
     websocket_member_request_location,
     websocket_member_diagnostics,
+    websocket_place_add,
+    websocket_place_update,
+    websocket_place_remove,
+    websocket_alert_add,
+    websocket_alert_update,
+    websocket_alert_remove,
+    websocket_alert_set_paused,
+    websocket_alert_history,
+    websocket_alert_history_clear,
+    websocket_alert_test,
+    websocket_notification_targets,
     websocket_trips_query,
     websocket_trips_purge,
     websocket_users_list,

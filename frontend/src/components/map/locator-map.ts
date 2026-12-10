@@ -39,6 +39,14 @@ const CATEGORY_GLYPH: Record<SavedPlace['category'], string> = {
   custom: '◎',
 };
 
+function placeGlyph(place: SavedPlace): string {
+  if (place.icon?.includes('home')) return '⌂';
+  if (place.icon?.includes('briefcase') || place.icon?.includes('work')) return '◈';
+  if (place.icon?.includes('school')) return '△';
+  if (place.icon?.includes('account-group')) return '◉';
+  return CATEGORY_GLYPH[place.category] ?? '◎';
+}
+
 function isSafeAvatar(url: string | null | undefined): url is string {
   return typeof url === 'string' && (url.startsWith('data:image/') || url.startsWith('/'));
 }
@@ -67,6 +75,8 @@ export class XlabLocatorMap extends LitElement {
   @property({ type: Number }) public focusNonce = 0;
   @property({ attribute: false }) public onSelectMember?: (memberId: string) => void;
   @property({ attribute: false }) public onSelectPlace?: (placeId: string) => void;
+  @property({ type: Boolean }) public pickLocationMode = false;
+  @property({ attribute: false }) public onPickLocation?: (lng: number, lat: number) => void;
   @property({ attribute: false }) public onUseOfflineMap?: () => void;
 
   @state() private mapError: string | null = null;
@@ -76,6 +86,7 @@ export class XlabLocatorMap extends LitElement {
   private mapContainer: HTMLDivElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private markers: Marker[] = [];
+  private pickMarker: Marker | null = null;
   private styleLoaded = false;
   private didInitialFit = false;
   private sourceKey = '';
@@ -117,6 +128,11 @@ export class XlabLocatorMap extends LitElement {
           this.syncOverlays();
         });
       }
+    }
+
+    if (changed.has('pickLocationMode') && !this.pickLocationMode) {
+      this.pickMarker?.remove();
+      this.pickMarker = null;
     }
 
     if (changed.has('focusNonce') && this.focusNonce > 0) {
@@ -296,8 +312,18 @@ export class XlabLocatorMap extends LitElement {
     });
 
     this.map.on('click', (event: MapMouseEvent) => {
-      // Coordinate picking is reserved for the planned saved-places editor.
-      void event;
+      if (!this.pickLocationMode || !this.onPickLocation) return;
+      const map = this.map;
+      if (!map) return;
+      const { lng, lat } = event.lngLat;
+      this.pickMarker?.remove();
+      const pin = document.createElement('div');
+      pin.style.cssText =
+        'width:18px;height:18px;border-radius:9999px;background:#22D3EE;border:3px solid #020305;box-shadow:0 0 0 4px rgba(34,211,238,0.25);';
+      this.pickMarker = new Marker({ element: pin, anchor: 'center' })
+        .setLngLat([lng, lat])
+        .addTo(map);
+      this.onPickLocation(lng, lat);
     });
 
     this.map.on('error', () => {
@@ -333,6 +359,8 @@ export class XlabLocatorMap extends LitElement {
 
   private clearMarkers(): void {
     for (const marker of this.markers) marker.remove();
+    this.pickMarker?.remove();
+    this.pickMarker = null;
     this.markers = [];
   }
 
@@ -346,7 +374,7 @@ export class XlabLocatorMap extends LitElement {
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('aria-label', `Focus ${place.name}`);
-      button.textContent = `${CATEGORY_GLYPH[place.category]} ${place.name}`;
+      button.textContent = `${placeGlyph(place)} ${place.name}`;
       button.style.cssText = [
         'display:flex',
         'align-items:center',

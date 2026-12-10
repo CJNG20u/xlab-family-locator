@@ -18,6 +18,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
+from .alert_manager import AlertManager
+from .alert_store import AlertStore
 from .auth import can_view, is_active_admin
 from .companion import (
     mobile_app_devices,
@@ -44,7 +46,7 @@ from .const import (
 )
 from .history import recorder_is_available
 from .models import MemberConfig, MemberValidationError, validate_settings_patch
-from .state import build_snapshot, member_payload, zone_payloads
+from .state import build_snapshot, member_payload
 from .store import FamilyLocatorStore
 from .trip_manager import TripManager
 from .trip_store import TripStore
@@ -81,6 +83,10 @@ class FamilyLocatorData:
         self._location_requests: dict[str, list[float]] = {}
         self._trip_store = TripStore(hass, entry.entry_id)
         self.trip_manager = TripManager(hass, self._trip_store)
+        self._alert_store = AlertStore(hass, entry.entry_id)
+        self.alert_manager = AlertManager(hass, self._alert_store)
+        self._alert_eval_cancel: Callable[[], None] | None = None
+        self._alert_eval_task: Any = None
         self._recover_task: Any = None
         self._auto_refresh_task: Any = None
         self._auto_refresh_last: dict[str, float] = {}
@@ -107,6 +113,7 @@ class FamilyLocatorData:
         """Start listening for mapped entity and zone state changes."""
         await self.store.async_load()
         await self.trip_manager.async_load(self.trip_settings)
+        await self.alert_manager.async_start(self.store.members, self.options)
         self._refresh_tracked_entities()
         self._unsub_state = self.hass.bus.async_listen(
             EVENT_STATE_CHANGED, self._handle_state_changed
@@ -131,13 +138,17 @@ class FamilyLocatorData:
         if self._unsub_tick is not None:
             self._unsub_tick()
             self._unsub_tick = None
-        for task in (self._recover_task, self._auto_refresh_task):
+        if self._alert_eval_cancel is not None:
+            self._alert_eval_cancel()
+            self._alert_eval_cancel = None
+        for task in (self._recover_task, self._auto_refresh_task, self._alert_eval_task):
             if task is not None and not task.done():
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
         self._listeners.clear()
         await self.trip_manager.async_save()
+        await self.alert_manager.async_stop()
         await self.store.async_save()
 
     @callback
@@ -178,7 +189,7 @@ class FamilyLocatorData:
             payload = member_payload(
                 self.hass,
                 member,
-                zones=zone_payloads(self.hass),
+                zones=self.alert_manager.all_places(),
                 stale_after_minutes=int(self.options.get("stale_after_minutes", 15)),
                 now=now,
             )
@@ -201,6 +212,7 @@ class FamilyLocatorData:
                     ),
                     self.trip_settings,
                 )
+        self._schedule_alert_evaluation()
         if self._cancel_debounce is not None:
             self._cancel_debounce()
         self._cancel_debounce = async_call_later(
@@ -208,13 +220,36 @@ class FamilyLocatorData:
         )
 
     @callback
+    def _schedule_alert_evaluation(self) -> None:
+        """Debounce alert evaluation after relevant state changes."""
+        if self._stopped:
+            return
+        if self._alert_eval_cancel is not None:
+            self._alert_eval_cancel()
+        self._alert_eval_cancel = async_call_later(self.hass, 1.0, self._run_alert_evaluation)
+
+    @callback
+    def _run_alert_evaluation(self, _now: Any = None) -> None:
+        self._alert_eval_cancel = None
+        if self._stopped:
+            return
+        if self._alert_eval_task is not None and not self._alert_eval_task.done():
+            return
+        self._alert_eval_task = self.hass.async_create_task(
+            self.alert_manager.async_evaluate_all(self.store.members, self.options)
+        )
+
+    @callback
     def _handle_tick(self, _now: Any) -> None:
-        """Refresh freshness while clients are connected."""
-        if self._stopped or not self._listeners:
+        """Evaluate time-based alerts and refresh connected snapshots."""
+        if self._stopped:
             return
         # Re-resolve native address sensors in case Geocoded Location was
         # enabled after the member was enrolled.
         self._refresh_tracked_entities()
+        self._run_alert_evaluation()
+        if not self._listeners:
+            return
         self._notify_listeners()
         if self.options.get(CONF_TRIP_AUTO_LOCATION_REFRESH) and (
             self._auto_refresh_task is None or self._auto_refresh_task.done()
@@ -280,6 +315,12 @@ class FamilyLocatorData:
             show_accuracy=self.store.show_accuracy,
             options=self.options,
             viewer_is_admin=bool(user is not None and user.is_admin),
+            extra_places=self.alert_manager.custom_places,
+        )
+        snapshot["alerts"] = (
+            [rule.to_payload() for rule in self._alert_store.alerts]
+            if bool(user is not None and user.is_admin)
+            else []
         )
         visible_trips = [
             trip
@@ -354,6 +395,7 @@ class FamilyLocatorData:
         self.store.add_member(member)
         self._refresh_tracked_entities()
         await self.store.async_save()
+        self._schedule_alert_evaluation()
         self.async_notify()
         return member
 
@@ -367,6 +409,7 @@ class FamilyLocatorData:
         self._validate_entities({entity_id for entity_id in updated.entity_ids if entity_id})
         self.store.replace_member(updated)
         self.trip_manager.invalidate_cache()
+        await self.alert_manager.async_member_permissions_changed(updated)
         self._refresh_tracked_entities()
         await self.store.async_save()
         self.async_notify()
@@ -377,6 +420,7 @@ class FamilyLocatorData:
         removed = self.store.remove_member(member_id)
         if removed:
             self.trip_manager.purge_member(member_id)
+            await self.alert_manager.async_member_removed(member_id)
             self._refresh_tracked_entities()
             await self.store.async_save()
             self.async_notify()
@@ -390,6 +434,7 @@ class FamilyLocatorData:
         updated = current.apply_update({"sharing_enabled": enabled}, existing=self.store.members)
         self.store.replace_member(updated)
         self.trip_manager.invalidate_cache()
+        await self.alert_manager.async_member_permissions_changed(updated)
         self._refresh_tracked_entities()
         await self.store.async_save()
         self.async_notify()
@@ -478,6 +523,9 @@ class FamilyLocatorData:
                 "total": 0,
                 "totalDistanceMiles": 0.0,
                 "totalDistanceAvailable": False,
+                "totalRecordedDistanceMiles": 0.0,
+                "totalEstimatedDistanceMiles": 0.0,
+                "totalDistancePartial": False,
                 "totalDurationMinutes": 0.0,
                 "offset": max(0, offset),
                 "limit": min(max(1, limit), 100),
@@ -661,6 +709,8 @@ class FamilyLocatorData:
         """Refresh subscribers after the options flow changed entry options."""
         self.trip_manager.apply_settings(self.trip_settings)
         self.trip_manager.invalidate_cache()
+        self.hass.async_create_task(self.alert_manager.async_apply_options(self.options))
+        self._schedule_alert_evaluation()
         self.async_notify()
 
 

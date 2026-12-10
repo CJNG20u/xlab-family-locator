@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
@@ -341,3 +342,47 @@ def resolve_notify_service(hass: HomeAssistant, member: MemberConfig) -> str | N
         if service in services:
             return service
     return None
+
+
+async def async_send_companion_notification(
+    hass: HomeAssistant,
+    member: MemberConfig,
+    *,
+    title: str,
+    message: str,
+    data: dict[str, Any] | None = None,
+) -> tuple[bool, str | None]:
+    """Send a notification through a member's official Companion target.
+
+    Returns ``(sent_to_service, failure_reason)``. A successful service call
+    means the notification was handed to Home Assistant/Companion; it is not
+    proof of device delivery.
+    """
+    target = resolve_notify_target(hass, member)
+    if target is None:
+        return False, "Companion notification target unavailable"
+    payload: dict[str, Any] = {"title": title, "message": message}
+    if data:
+        payload["data"] = data
+    try:
+        if target["kind"] == "entity":
+            await hass.services.async_call(
+                "notify",
+                "send_message",
+                payload,
+                target={"entity_id": target["entity_id"]},
+                blocking=True,
+            )
+            return True, None
+        service = resolve_notify_service(hass, member)
+        if service is None:
+            return False, "Companion notification service unavailable"
+        await hass.services.async_call(
+            "notify",
+            service,
+            payload,
+            blocking=True,
+        )
+        return True, None
+    except HomeAssistantError as err:
+        return False, str(err) or "Companion notification service failed"

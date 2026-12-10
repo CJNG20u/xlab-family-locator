@@ -3,10 +3,16 @@ import type {
   EntityDiscovery,
   EntityMappingUpdate,
   FamilyLocatorAdapter,
+  AlertHistoryResult,
+  AlertInput,
   FamilyLocatorSnapshot,
   HaUser,
   LocationRequestResult,
+  NotificationTarget,
+  PlaceInput,
   MemberDiagnostics,
+  SavedPlace,
+  SmartAlert,
   TripHistoryQuery,
   TripHistoryResult,
   MapSourceUpdate,
@@ -29,6 +35,17 @@ const COMMANDS = {
   tripsQuery: 'xlab_family_locator/trips/query',
   tripsPurge: 'xlab_family_locator/trips/purge',
   usersList: 'xlab_family_locator/users/list',
+  placeAdd: 'xlab_family_locator/places/add',
+  placeUpdate: 'xlab_family_locator/places/update',
+  placeRemove: 'xlab_family_locator/places/remove',
+  alertAdd: 'xlab_family_locator/alerts/add',
+  alertUpdate: 'xlab_family_locator/alerts/update',
+  alertRemove: 'xlab_family_locator/alerts/remove',
+  alertSetPaused: 'xlab_family_locator/alerts/set_paused',
+  alertHistory: 'xlab_family_locator/alerts/history',
+  alertHistoryClear: 'xlab_family_locator/alerts/history/clear',
+  alertTest: 'xlab_family_locator/alerts/test',
+  notificationTargets: 'xlab_family_locator/notifications/targets',
 } as const;
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
@@ -226,6 +243,89 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
       type: COMMANDS.memberDiagnostics,
       member_id: memberId,
     });
+  }
+
+  async addPlace(input: PlaceInput): Promise<SavedPlace> {
+    const result = await this.call<{ place: SavedPlace }>({
+      type: COMMANDS.placeAdd,
+      ...input,
+    });
+    return result.place;
+  }
+
+  async updatePlace(placeId: string, input: Partial<PlaceInput>): Promise<SavedPlace> {
+    const result = await this.call<{ place: SavedPlace }>({
+      type: COMMANDS.placeUpdate,
+      place_id: placeId,
+      ...input,
+    });
+    return result.place;
+  }
+
+  async removePlace(placeId: string): Promise<void> {
+    await this.call({ type: COMMANDS.placeRemove, place_id: placeId });
+  }
+
+  async addAlert(input: AlertInput): Promise<SmartAlert> {
+    const result = await this.call<{ alert: SmartAlert }>({
+      type: COMMANDS.alertAdd,
+      ...input,
+    });
+    return result.alert;
+  }
+
+  async updateAlert(alertId: string, input: Partial<AlertInput>): Promise<SmartAlert> {
+    const result = await this.call<{ alert: SmartAlert }>({
+      type: COMMANDS.alertUpdate,
+      alert_id: alertId,
+      ...input,
+    });
+    return result.alert;
+  }
+
+  async removeAlert(alertId: string): Promise<void> {
+    await this.call({ type: COMMANDS.alertRemove, alert_id: alertId });
+  }
+
+  async setAlertPaused(alertId: string, paused: boolean): Promise<SmartAlert> {
+    const result = await this.call<{ alert: SmartAlert }>({
+      type: COMMANDS.alertSetPaused,
+      alert_id: alertId,
+      paused,
+    });
+    return result.alert;
+  }
+
+  async queryAlertHistory(offset = 0, limit = 50): Promise<AlertHistoryResult> {
+    return this.call<AlertHistoryResult>({
+      type: COMMANDS.alertHistory,
+      offset,
+      limit,
+    });
+  }
+
+  async clearAlertHistory(): Promise<{ removed: number }> {
+    return this.call<{ removed: number }>({ type: COMMANDS.alertHistoryClear });
+  }
+
+  async testAlert(alertId: string): Promise<{
+    result: string;
+    sent: number;
+    failed: number;
+    requested: number;
+    failureReasons: string[];
+  }> {
+    return this.call({
+      type: COMMANDS.alertTest,
+      alert_id: alertId,
+    });
+  }
+
+  async listNotificationTargets(): Promise<NotificationTarget[]> {
+    const result = await this.call<{ targets: NotificationTarget[] }>({
+      type: COMMANDS.notificationTargets,
+    });
+    return result.targets;
   }
 
   async updateMemberHistory(

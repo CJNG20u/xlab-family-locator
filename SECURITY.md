@@ -6,6 +6,7 @@ xLab Family Locator handles sensitive family location data. Security reports are
 
 | Version | Supported |
 | :--- | :--- |
+| 0.3.x | ✅ Security fixes |
 | 0.2.x | ✅ Security fixes |
 | 0.1.x | ✅ Security fixes |
 | < 0.1.0 | ❌ Prototype only, not supported |
@@ -40,6 +41,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - GPS accuracy, battery, charging, activity and speed telemetry.
 - Member names, device mappings, consent records and trip-history permissions.
 - Integration-owned detected trip summaries and recorded route points.
+- Alert rules, custom places, notification recipients and bounded alert history.
 - Home Assistant administrator credentials and session tokens.
 - Home Assistant entity state and Recorder history.
 
@@ -47,7 +49,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 
 1. **Browser / Companion WebView** → authenticated Home Assistant WebSocket API.
 2. **Home Assistant backend** → integration WebSocket handlers → snapshot builder.
-3. **Integration store** → local `.storage` JSON files containing configuration and integration-owned trip summaries; Recorder remains the only continuous history source.
+3. **Integration store** → local `.storage` JSON files containing configuration, trip summaries and alert/place/history data; Recorder remains the only continuous history source.
 4. **Home Assistant state machine / Recorder** → existing HA data, shared with other authorized HA features. xLab reads bounded history only through supported Recorder APIs.
 5. **Optional external tile provider** → receives map viewport tile requests only when the administrator opts in.
 
@@ -57,6 +59,8 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Non-admin users changing enrollment, mappings, sharing, settings or history permissions.
 - Unauthorized trip-history access, including queries before enrollment or after history sharing is paused.
 - Viewers purging trip records or reading another member’s restricted history.
+- Unauthorized alert/place creation, recipient selection or alert-history access.
+- Arbitrary notification service invocation or notifications for revoked consent.
 - Subscription data continuing after permission revocation.
 - GPS data broadcast over unrestricted Home Assistant events.
 - Unauthenticated location endpoints.
@@ -74,7 +78,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Location data exposed by unrelated Home Assistant dashboards, templates, MQTT bridges, exports or the Recorder.
 - Physical access to an unlocked device.
 
-## Security controls in 0.2.x
+## Security controls in 0.3.x
 
 - Native Home Assistant authentication for every WebSocket command.
 - Server-side authorization on every command.
@@ -121,11 +125,15 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Viewers with history access can read the member’s full retained trip range; per-user retention or per-trip redaction is not implemented.
 - Partial routes may show dashed estimated connections between recorded points. They are not recorded GPS and are never used as evidence of a road path.
 - Tracking diagnostics cannot explain OS-level location suppression beyond reporting sparse updates and rejection reasons.
+- Native Companion push delivery cannot be confirmed by the integration. A successful service call only means Home Assistant accepted the request.
+- Android/iOS push infrastructure, OS notification permissions, do-not-disturb and battery settings can delay or suppress notifications.
+- Deep-link behaviour is platform-dependent and has not been physically validated for every Android/iOS release.
+- Scheduled alerts require Home Assistant to be running and may miss an occurrence during downtime.
 - Deleting integration-owned trip records does not delete Home Assistant Recorder history.
 - Request Location Update may be delayed or ignored by the Android/iOS Companion app, especially in the background.
 - Optional external map tiles reveal the viewed map area and requesting IP to OpenFreeMap or a self-hosted tile provider.
 - No security audit has been completed. v0.9.0 is reserved for an independent security audit.
-- No physical Android/iOS device testing has been performed for 0.2.x.
+- No physical Android/iOS device testing has been performed for 0.3.x.
 
 ## Deployment hardening recommendations
 
