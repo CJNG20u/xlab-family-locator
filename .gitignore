@@ -1,8 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Python virtual environments
+.venv/
+venv/
+
+# Node
 node_modules/
+frontend/public/maplibre-gl-worker.mjs
+*.log
+.eslintcache
+
+# Build output that is regenerated before packaging
 build/
 dist/
-coverage/
+
+# OS / editor
 .DS_Store
-*.log
-.env*
+.idea/
+.vscode/
+
+# Local secrets
+.env
+.env.*
 !.env.example

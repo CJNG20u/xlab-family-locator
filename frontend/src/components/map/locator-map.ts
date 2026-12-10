@@ -1,0 +1,580 @@
+import { LitElement, html, nothing } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import {
+  LngLatBounds,
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  setWorkerUrl,
+  type GeoJSONSource,
+  type MapMouseEvent,
+  type StyleSpecification,
+} from 'maplibre-gl';
+
+import {
+  buildGeofenceCirclePolygon,
+  createLocatorMapStyle,
+  type GeoJsonFeatureCollection,
+} from '@/components/map/amoledMapStyle';
+import type {
+  FamilyMember,
+  LocatorSettings,
+  SavedPlace,
+} from '@/types/familyLocator';
+
+const MAPLIBRE_WORKER_URL = import.meta.env.DEV
+  ? new URL('/maplibre-gl-worker.mjs', window.location.origin).href
+  : new URL(/* @vite-ignore */ './maplibre-gl-worker.mjs', import.meta.url).href;
+
+setWorkerUrl(MAPLIBRE_WORKER_URL);
+
+const DEFAULT_CENTER: [number, number] = [0, 0];
+
+const CATEGORY_GLYPH: Record<SavedPlace['category'], string> = {
+  home: '⌂',
+  work: '◈',
+  school: '△',
+  custom: '◎',
+};
+
+function isSafeAvatar(url: string | null | undefined): url is string {
+  return typeof url === 'string' && (url.startsWith('data:image/') || url.startsWith('/'));
+}
+
+function markerLabel(member: FamilyMember): string {
+  const first = member.name.split(' ')[0] || member.name;
+  if (member.signalQuality === 'stale') return `${first} · stale`;
+  if (!member.sharingEnabled) return `${first} · paused`;
+  if (member.movementState === 'driving' && member.speedMph !== null) {
+    return `${first} · ${Math.round(member.speedMph)} mph`;
+  }
+  return first;
+}
+
+@customElement('xlab-locator-map')
+export class XlabLocatorMap extends LitElement {
+  @property({ attribute: false }) public members: FamilyMember[] = [];
+  @property({ attribute: false }) public places: SavedPlace[] = [];
+  @property({ attribute: false }) public settings!: LocatorSettings;
+  @property({ attribute: false }) public selectedMemberId: string | null = null;
+  @property({ attribute: false }) public selectedPlaceId: string | null = null;
+  @property({ attribute: false }) public followMemberId: string | null = null;
+  @property({ type: Boolean }) public showGeofences = true;
+  @property({ type: Boolean }) public showAccuracy = true;
+  @property({ type: Number }) public focusNonce = 0;
+  @property({ attribute: false }) public onSelectMember?: (memberId: string) => void;
+  @property({ attribute: false }) public onSelectPlace?: (placeId: string) => void;
+
+  @state() private mapError: string | null = null;
+
+  private map: MapLibreMap | null = null;
+  private mapContainer: HTMLDivElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private markers: Marker[] = [];
+  private styleLoaded = false;
+  private didInitialFit = false;
+  private sourceKey = '';
+
+  protected override createRenderRoot(): HTMLElement {
+    return this;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.style.display = 'block';
+    this.style.height = '100%';
+    this.style.width = '100%';
+  }
+
+  protected override firstUpdated(): void {
+    this.initializeMap();
+  }
+
+  protected override updated(changed: Map<string, unknown>): void {
+    const map = this.map;
+    if (!map) return;
+
+    if (changed.has('settings') && this.settings) {
+      const nextKey = `${this.settings.mapSource}|${this.settings.mapTileUrl}|${this.settings.mapAttribution}`;
+      if (this.sourceKey && nextKey !== this.sourceKey) {
+        this.sourceKey = nextKey;
+        this.styleLoaded = false;
+        map.setStyle(this.createStyle());
+        map.once('style.load', () => {
+          this.styleLoaded = true;
+          this.syncOverlays();
+        });
+      }
+    }
+
+    if (changed.has('focusNonce') && this.focusNonce > 0) {
+      this.focusSelection();
+    }
+
+    if (changed.has('members') || changed.has('places')) {
+      this.syncMarkers();
+      this.syncOverlays();
+      if (this.followMemberId) this.followSelectedMember();
+      if (!this.didInitialFit && this.members.some((member) => member.location)) {
+        this.didInitialFit = true;
+        this.fitFamily();
+      }
+    }
+
+    if (changed.has('selectedMemberId') || changed.has('followMemberId')) {
+      this.syncMarkers();
+    }
+
+    if (changed.has('showGeofences') || changed.has('showAccuracy')) {
+      this.syncOverlays();
+    }
+
+    if (changed.has('followMemberId') && this.followMemberId) {
+      this.followSelectedMember(false);
+    }
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.destroyMap();
+  }
+
+  private createStyle(): StyleSpecification {
+    return createLocatorMapStyle(
+      this.settings ?? {
+        mapSource: 'amoled',
+        mapTileUrl: '',
+        mapAttribution: '',
+      }
+    );
+  }
+
+  private initializeMap(): void {
+    const container = this.querySelector<HTMLDivElement>('#xlab-map-canvas');
+    if (!container || this.map) return;
+    this.mapContainer = container;
+
+    const locations = this.members
+      .map((member) => member.location)
+      .filter((location): location is NonNullable<FamilyMember['location']> => Boolean(location));
+    const home = this.places.find((place) => place.category === 'home');
+    const center: [number, number] = locations[0]
+      ? [locations[0].lng, locations[0].lat]
+      : home
+        ? [home.lng, home.lat]
+        : DEFAULT_CENTER;
+    const zoom = locations.length > 0 ? 12.5 : home ? 11 : 1.3;
+    this.sourceKey = `${this.settings?.mapSource ?? 'amoled'}|${this.settings?.mapTileUrl ?? ''}|${this.settings?.mapAttribution ?? ''}`;
+
+    try {
+      this.map = new MapLibreMap({
+        container,
+        style: this.createStyle(),
+        center,
+        zoom,
+        maxZoom: 19,
+        minZoom: 1,
+        attributionControl: { compact: true },
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+      });
+    } catch {
+      this.mapError =
+        'MapLibre could not start. WebGL may be disabled in this WebView.';
+      this.map = null;
+      return;
+    }
+
+    this.map.addControl(
+      new NavigationControl({ showCompass: false, visualizePitch: false }),
+      'top-right'
+    );
+
+    this.map.on('load', () => {
+      this.styleLoaded = true;
+      this.syncOverlays();
+      this.syncMarkers();
+      if (!this.didInitialFit && this.members.some((member) => member.location)) {
+        this.didInitialFit = true;
+        this.fitFamily();
+      }
+    });
+
+    this.map.on('style.load', () => {
+      this.styleLoaded = true;
+      this.syncOverlays();
+    });
+
+    this.map.on('click', (event: MapMouseEvent) => {
+      // Coordinate picking is reserved for the planned saved-places editor.
+      void event;
+    });
+
+    this.resizeObserver = new ResizeObserver(() => {
+      this.map?.resize();
+    });
+    this.resizeObserver.observe(container);
+
+    this.syncMarkers();
+  }
+
+  private destroyMap(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.clearMarkers();
+    if (this.map) {
+      this.map.remove();
+      this.map = null;
+    }
+    this.mapContainer = null;
+    this.styleLoaded = false;
+  }
+
+  private clearMarkers(): void {
+    for (const marker of this.markers) marker.remove();
+    this.markers = [];
+  }
+
+  private syncMarkers(): void {
+    const map = this.map;
+    if (!map) return;
+    this.clearMarkers();
+
+    for (const place of this.places) {
+      const selected = place.id === this.selectedPlaceId;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', `Focus ${place.name}`);
+      button.textContent = `${CATEGORY_GLYPH[place.category]} ${place.name}`;
+      button.style.cssText = [
+        'display:flex',
+        'align-items:center',
+        'gap:6px',
+        'padding:4px 8px',
+        'border-radius:8px',
+        'font-size:11px',
+        'font-weight:500',
+        'white-space:nowrap',
+        'cursor:pointer',
+        selected
+          ? 'background:rgba(6,182,212,0.22);border:1px solid rgba(34,211,238,0.7);color:#67E8F9;'
+          : 'background:rgba(11,14,18,0.88);border:1px solid rgba(255,255,255,0.14);color:#CBD5E1;',
+        'box-shadow:0 4px 14px rgba(0,0,0,0.6)',
+      ].join(';');
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.onSelectPlace?.(place.id);
+      });
+      const marker = new Marker({ element: button, anchor: 'center' })
+        .setLngLat([place.lng, place.lat])
+        .addTo(map);
+      this.markers.push(marker);
+    }
+
+    for (const member of this.members) {
+      if (!member.sharingEnabled || !member.location) continue;
+      const selected = member.id === this.selectedMemberId;
+      const followed = member.id === this.followMemberId;
+      const stale = member.signalQuality === 'stale' || member.signalQuality === 'unknown';
+
+      const wrapper = document.createElement('button');
+      wrapper.type = 'button';
+      wrapper.setAttribute('aria-label', `Select ${member.name}`);
+      wrapper.style.cssText =
+        'display:flex;flex-direction:column;align-items:center;cursor:pointer;background:transparent;border:0;padding:0;';
+      wrapper.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.onSelectMember?.(member.id);
+      });
+
+      const ringColor = !member.sharingEnabled
+        ? '#64748B'
+        : member.movementState === 'driving'
+          ? '#06B6D4'
+          : stale
+            ? '#F59E0B'
+            : '#10B981';
+
+      const outer = document.createElement('div');
+      const size = selected || followed ? 48 : 42;
+      outer.style.cssText = [
+        'position:relative',
+        `width:${size}px`,
+        `height:${size}px`,
+        'border-radius:9999px',
+        'padding:2px',
+        `background:${ringColor}`,
+        `opacity:${stale ? '0.78' : '1'}`,
+        `box-shadow:${
+          selected || followed
+            ? `0 0 0 4px rgba(6,182,212,0.22), 0 0 22px ${ringColor}`
+            : '0 0 14px rgba(0,0,0,0.85)'
+        }`,
+        'transition:transform 160ms ease, box-shadow 160ms ease',
+      ].join(';');
+
+      if (isSafeAvatar(member.avatarUrl)) {
+        const image = document.createElement('img');
+        image.src = member.avatarUrl;
+        image.alt = member.name;
+        image.referrerPolicy = 'no-referrer';
+        image.style.cssText =
+          'width:100%;height:100%;border-radius:9999px;object-fit:cover;border:2px solid #000;';
+        outer.appendChild(image);
+      } else {
+        const initials = document.createElement('div');
+        initials.textContent = member.initials;
+        initials.style.cssText =
+          'width:100%;height:100%;border-radius:9999px;background:#12161c;color:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:2px solid #000;';
+        outer.appendChild(initials);
+      }
+
+      const label = document.createElement('div');
+      label.textContent = markerLabel(member);
+      label.style.cssText = [
+        'margin-top:4px',
+        'padding:2px 7px',
+        'border-radius:6px',
+        'background:rgba(0,0,0,0.84)',
+        `border:1px solid ${stale ? 'rgba(245,158,11,0.45)' : 'rgba(255,255,255,0.14)'}`,
+        'color:#F8FAFC',
+        'font-size:11px',
+        'font-weight:600',
+        'white-space:nowrap',
+      ].join(';');
+
+      wrapper.appendChild(outer);
+      wrapper.appendChild(label);
+      const marker = new Marker({ element: wrapper, anchor: 'center' })
+        .setLngLat([member.location.lng, member.location.lat])
+        .addTo(map);
+      this.markers.push(marker);
+    }
+  }
+
+  private accuracyGeoJson(): GeoJsonFeatureCollection {
+    if (!this.showAccuracy) {
+      return { type: 'FeatureCollection', features: [] };
+    }
+    return {
+      type: 'FeatureCollection',
+      features: this.members
+        .filter(
+          (member) =>
+            member.sharingEnabled &&
+            member.location &&
+            member.location.accuracyMeters !== null
+        )
+        .map((member) => {
+          const location = member.location!;
+          const radius = Math.max(location.accuracyMeters!, 1);
+          return {
+            type: 'Feature' as const,
+            properties: {
+              memberId: member.id,
+              stale: member.signalQuality === 'stale' ? 1 : 0,
+            },
+            geometry: {
+              type: 'Polygon' as const,
+              coordinates: [buildGeofenceCirclePolygon(location.lng, location.lat, radius)],
+            },
+          };
+        }),
+    };
+  }
+
+  private zonesGeoJson(): GeoJsonFeatureCollection {
+    if (!this.showGeofences) {
+      return { type: 'FeatureCollection', features: [] };
+    }
+    return {
+      type: 'FeatureCollection',
+      features: this.places.map((place) => ({
+        type: 'Feature' as const,
+        properties: {
+          id: place.id,
+          selected: place.id === this.selectedPlaceId ? 1 : 0,
+          category: place.category,
+        },
+        geometry: {
+          type: 'Polygon' as const,
+          coordinates: [
+            buildGeofenceCirclePolygon(place.lng, place.lat, place.radiusMeters),
+          ],
+        },
+      })),
+    };
+  }
+
+  private upsertSource(map: MapLibreMap, id: string, data: GeoJsonFeatureCollection): void {
+    const existing = map.getSource(id) as GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(data as unknown as Parameters<GeoJSONSource['setData']>[0]);
+    } else {
+      map.addSource(id, {
+        type: 'geojson',
+        data: data as unknown as Parameters<GeoJSONSource['setData']>[0],
+      });
+    }
+  }
+
+  private syncOverlays(): void {
+    const map = this.map;
+    if (!map || !this.styleLoaded) return;
+
+    this.upsertSource(map, 'xlab-accuracy', this.accuracyGeoJson());
+    this.upsertSource(map, 'xlab-zones', this.zonesGeoJson());
+
+    if (!map.getLayer('xlab-accuracy-fill')) {
+      map.addLayer({
+        id: 'xlab-accuracy-fill',
+        type: 'fill',
+        source: 'xlab-accuracy',
+        paint: {
+          'fill-color': ['case', ['==', ['get', 'stale'], 1], '#F59E0B', '#06B6D4'],
+          'fill-opacity': 0.1,
+        },
+      });
+    }
+    if (!map.getLayer('xlab-accuracy-stroke')) {
+      map.addLayer({
+        id: 'xlab-accuracy-stroke',
+        type: 'line',
+        source: 'xlab-accuracy',
+        paint: {
+          'line-color': ['case', ['==', ['get', 'stale'], 1], '#F59E0B', '#22D3EE'],
+          'line-width': 1.2,
+          'line-opacity': 0.65,
+          'line-dasharray': [2, 2],
+        },
+      });
+    }
+    if (!map.getLayer('xlab-zones-fill')) {
+      map.addLayer({
+        id: 'xlab-zones-fill',
+        type: 'fill',
+        source: 'xlab-zones',
+        paint: {
+          'fill-color': ['case', ['==', ['get', 'selected'], 1], '#06B6D4', '#10B981'],
+          'fill-opacity': ['case', ['==', ['get', 'selected'], 1], 0.16, 0.06],
+        },
+      });
+    }
+    if (!map.getLayer('xlab-zones-stroke')) {
+      map.addLayer({
+        id: 'xlab-zones-stroke',
+        type: 'line',
+        source: 'xlab-zones',
+        paint: {
+          'line-color': ['case', ['==', ['get', 'selected'], 1], '#22D3EE', '#10B981'],
+          'line-width': ['case', ['==', ['get', 'selected'], 1], 2, 1.2],
+          'line-opacity': 0.7,
+          'line-dasharray': [3, 2],
+        },
+      });
+    }
+  }
+
+  private focusSelection(): void {
+    const map = this.map;
+    if (!map) return;
+
+    if (this.selectedPlaceId) {
+      const place = this.places.find((item) => item.id === this.selectedPlaceId);
+      if (place) {
+        map.flyTo({ center: [place.lng, place.lat], zoom: 14.4, duration: 650 });
+        return;
+      }
+    }
+
+    if (this.selectedMemberId) {
+      const member = this.members.find((item) => item.id === this.selectedMemberId);
+      if (member?.location) {
+        map.flyTo({
+          center: [member.location.lng, member.location.lat],
+          zoom: 14,
+          duration: 650,
+        });
+        return;
+      }
+    }
+
+    this.fitFamily();
+  }
+
+  private followSelectedMember(animate = true): void {
+    const map = this.map;
+    if (!map || !this.followMemberId) return;
+    const member = this.members.find((item) => item.id === this.followMemberId);
+    if (!member?.location) return;
+    map.easeTo({
+      center: [member.location.lng, member.location.lat],
+      zoom: Math.max(map.getZoom(), 13.5),
+      duration: animate ? 750 : 0,
+    });
+  }
+
+  public fitFamily(): void {
+    const map = this.map;
+    if (!map) return;
+
+    const bounds = new LngLatBounds();
+    let hasCoordinates = false;
+
+    for (const member of this.members) {
+      if (!member.sharingEnabled || !member.location) continue;
+      bounds.extend([member.location.lng, member.location.lat]);
+      hasCoordinates = true;
+    }
+
+    if (!hasCoordinates) {
+      const home = this.places.find((place) => place.category === 'home');
+      if (home) {
+        map.easeTo({ center: [home.lng, home.lat], zoom: 11, duration: 600 });
+      } else {
+        map.easeTo({ center: DEFAULT_CENTER, zoom: 1.3, duration: 600 });
+      }
+      return;
+    }
+
+    map.fitBounds(bounds, { padding: 72, maxZoom: 14.2, duration: 650 });
+  }
+
+  public focusMember(memberId: string): void {
+    const member = this.members.find((item) => item.id === memberId);
+    if (!member?.location || !this.map) return;
+    this.map.flyTo({
+      center: [member.location.lng, member.location.lat],
+      zoom: 14,
+      duration: 650,
+    });
+  }
+
+  protected override render() {
+    return html`
+      <div class="relative h-full w-full overflow-hidden bg-black">
+        <div id="xlab-map-canvas" class="h-full w-full"></div>
+        ${this.mapError
+          ? html`<div
+              class="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-6 text-center"
+            >
+              <div class="max-w-sm rounded-2xl border border-amber-500/40 bg-amber-950/60 p-5 text-sm text-amber-100">
+                ${this.mapError}
+              </div>
+            </div>`
+          : nothing}
+        <div
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/45 to-transparent"
+        ></div>
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'xlab-locator-map': XlabLocatorMap;
+  }
+}

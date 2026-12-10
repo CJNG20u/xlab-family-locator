@@ -1,0 +1,120 @@
+# Security Policy
+
+xLab Family Locator handles sensitive family location data. Security reports are taken seriously.
+
+## Supported versions
+
+| Version | Supported |
+| :--- | :--- |
+| 0.1.x | ✅ Security fixes |
+| < 0.1.0 | ❌ Prototype only, not supported |
+
+The project is pre-1.0. Security fixes may be released as patch versions.
+
+## Reporting a vulnerability
+
+**Do not open a public issue for a security vulnerability.**
+
+Use GitHub private vulnerability reporting:
+
+<https://github.com/CJNG20u/xlab-family-locator/security/advisories/new>
+
+Please include:
+
+- Affected version and Home Assistant version.
+- A clear description of the vulnerability and impact.
+- Reproduction steps or a minimal proof of concept.
+- Whether the issue requires admin access, a specific HA user role, or a particular configuration.
+- Any suggested mitigation.
+
+Do not include real family locations, phone numbers, access tokens or screenshots containing personal data. Use synthetic data.
+
+Reports are acknowledged on a best-effort basis. The maintainer will coordinate disclosure and credit reporters who wish to be named.
+
+## Threat model
+
+### Assets
+
+- Live and last-known family GPS coordinates.
+- GPS accuracy, battery, charging, activity and speed telemetry.
+- Member names, device mappings and consent records.
+- Home Assistant administrator credentials and session tokens.
+- Home Assistant entity state and Recorder history.
+
+### Trust boundaries
+
+1. **Browser / Companion WebView** → authenticated Home Assistant WebSocket API.
+2. **Home Assistant backend** → integration WebSocket handlers → snapshot builder.
+3. **Integration store** → local `.storage` JSON file containing configuration only.
+4. **Home Assistant state machine / Recorder** → existing HA data, shared with other authorized HA features.
+5. **Optional external tile provider** → receives map viewport tile requests only when the administrator opts in.
+
+### In-scope threats
+
+- Unauthorized HA users reading location snapshots.
+- Non-admin users changing enrollment, mappings, sharing or settings.
+- Subscription data continuing after permission revocation.
+- GPS data broadcast over unrestricted Home Assistant events.
+- Unauthenticated location endpoints.
+- GPS coordinates, tokens or phone numbers in logs.
+- Fabricated telemetry or safety behavior.
+- Dependency or build-chain compromise of the local frontend bundle.
+- Malicious or malformed entity mappings.
+
+### Explicitly out of scope
+
+- Home Assistant core vulnerabilities. Report those to the Home Assistant project.
+- A compromised Home Assistant administrator account. Administrators can read all entity state and backups by design.
+- A compromised Home Assistant host, database, proxy or TLS termination.
+- A compromised or rooted phone, malicious Companion app build, or OS-level spyware.
+- Location data exposed by unrelated Home Assistant dashboards, templates, MQTT bridges, exports or the Recorder.
+- Physical access to an unlocked device.
+
+## Security controls in 0.1.0
+
+- Native Home Assistant authentication for every WebSocket command.
+- Server-side authorization on every command.
+- Administrator-only configuration.
+- Location snapshots administrator-only by default; explicit opt-in for other authenticated users.
+- Connection-scoped subscriptions with authorization re-check before every update.
+- Revocation stops the subscription and sends `unauthorized`.
+- Every command fails closed after integration unload.
+- Entity mapping validation: domain, syntax, uniqueness and existence.
+- Snapshot value clamping and null handling for unavailable sensors.
+- No global event-bus broadcast of location data.
+- No unauthenticated location HTTP endpoint.
+- No GPS coordinates, tokens or phone numbers in logs.
+- No live GPS persistence in the integration store.
+- No telemetry, analytics or ads.
+- Production bundle contains no mock data and no external JavaScript CDN.
+- MapLibre worker, fonts, CSS and JavaScript are bundled locally.
+- External map tiles are opt-in and documented.
+
+## Known limitations
+
+- **No end-to-end encryption.** Data is protected by Home Assistant authentication and transport security (HTTPS). Home Assistant administrators can read entity state, backups and Recorder data.
+- Home Assistant’s existing entity and Recorder permissions are broader than this integration. Integration-level controls cannot protect data exposed through other APIs.
+- Pausing sharing is integration-level only. It does not disable the Companion app’s location collection or reporting.
+- Non-admin viewer access is all-or-nothing for the entire snapshot in 0.1.0.
+- No per-member viewer permissions or per-member history deletion yet.
+- No security audit has been completed. v0.9.0 is reserved for an independent security audit.
+- No physical Android/iOS device testing has been performed for 0.1.0.
+
+## Deployment hardening recommendations
+
+1. Serve Home Assistant over HTTPS only.
+2. Enable multi-factor authentication for administrator accounts.
+3. Keep the number of Home Assistant administrators minimal.
+4. Review HA user permissions and dashboards that expose `device_tracker`, `person` or battery entities.
+5. Configure Recorder retention and purge sensitive history if required.
+6. Protect Home Assistant backups, which include entity history and integration configuration.
+7. Use the default AMOLED map source if you do not want any external tile requests.
+8. If using external tiles, review the provider’s privacy policy and attribution requirements.
+9. Keep Home Assistant, the Companion app, HACS and this integration updated.
+10. Do not expose Home Assistant directly to the public internet without a hardened reverse proxy, TLS and access controls.
+
+## Disclosure policy
+
+- Please allow reasonable time to investigate and release a fix before public disclosure.
+- The maintainer will publish a GitHub Security Advisory for confirmed vulnerabilities when appropriate.
+- The project does not operate a bug bounty program.

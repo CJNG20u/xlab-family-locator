@@ -1,0 +1,80 @@
+"""Config flow and options flow tests."""
+
+from __future__ import annotations
+
+from custom_components.xlab_family_locator.const import (
+    CONF_ALLOW_NON_ADMIN_VIEWERS,
+    CONF_MAP_SOURCE,
+    CONF_STALE_AFTER_MINUTES,
+    DOMAIN,
+    NAME,
+)
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+
+async def test_user_flow_creates_single_entry(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "http", {})
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] == "form"
+    assert result["step_id"] == "user"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_STALE_AFTER_MINUTES: 20, CONF_ALLOW_NON_ADMIN_VIEWERS: False},
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] == "create_entry"
+    assert result["title"] == NAME
+    assert result["options"][CONF_STALE_AFTER_MINUTES] == 20
+
+    second = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert second["type"] == "abort"
+    assert second["reason"] in ("already_configured", "single_instance_allowed")
+
+
+async def test_options_flow_updates_privacy_and_map(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert result["type"] == "form"
+    assert result["step_id"] == "init"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_STALE_AFTER_MINUTES: 30,
+            CONF_ALLOW_NON_ADMIN_VIEWERS: True,
+            CONF_MAP_SOURCE: "amoled",
+            "map_tile_url": "",
+            "map_attribution": "",
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] == "create_entry"
+    assert config_entry.options[CONF_STALE_AFTER_MINUTES] == 30
+    assert config_entry.options[CONF_ALLOW_NON_ADMIN_VIEWERS] is True
+
+
+async def test_options_flow_requires_local_tile_url(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_STALE_AFTER_MINUTES: 15,
+            CONF_ALLOW_NON_ADMIN_VIEWERS: False,
+            CONF_MAP_SOURCE: "local_tiles",
+            "map_tile_url": "   ",
+            "map_attribution": "",
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["errors"] == {"map_tile_url": "tile_url_required"}

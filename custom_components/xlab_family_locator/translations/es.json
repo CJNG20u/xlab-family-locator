@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurar xLab Family Locator",
+        "description": "Crea el panel local de ubicación familiar. No requiere cuenta en la nube, suscripción ni servicios externos. Después de configurarlo, abre el panel lateral para inscribir a los miembros con su consentimiento.",
+        "data": {
+          "stale_after_minutes": "Marcar una ubicación como obsoleta después de",
+          "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "xLab Family Locator ya está configurado."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de xLab Family Locator",
+        "description": "Los datos de ubicación permanecen dentro de tu instancia de Home Assistant. Las teselas ráster externas son opcionales y revelan al proveedor la zona del mapa visualizada. Consulta la documentación para más detalles de privacidad.",
+        "data": {
+          "stale_after_minutes": "Marcar una ubicación como obsoleta después de",
+          "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares",
+          "map_source": "Fuente del mapa",
+          "map_tile_url": "Plantilla de URL de teselas ráster locales",
+          "map_attribution": "Texto de atribución del mapa"
+        }
+      }
+    },
+    "error": {
+      "invalid_map_source": "Elige una fuente de mapa compatible.",
+      "tile_url_required": "Se requiere una URL de teselas para mapas locales o autoalojados."
+    }
+  }
+}

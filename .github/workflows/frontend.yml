@@ -1,0 +1,65 @@
+name: Frontend
+
+on:
+  push:
+    paths:
+      - "frontend/**"
+      - "package.json"
+      - "package-lock.json"
+      - "eslint.config.js"
+      - "scripts/**"
+      - "custom_components/xlab_family_locator/frontend/**"
+      - ".github/workflows/frontend.yml"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "package.json"
+      - "package-lock.json"
+      - "eslint.config.js"
+      - "scripts/**"
+      - "custom_components/xlab_family_locator/frontend/**"
+      - ".github/workflows/frontend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Lint, typecheck, build and test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build production panel
+        run: npm run build
+
+      - name: Run frontend tests
+        run: npm test
+
+      - name: Validate release artifact
+        run: python3 scripts/verify_release.py
+
+      - name: Upload compiled panel
+        uses: actions/upload-artifact@v4
+        with:
+          name: xlab-family-locator-frontend
+          path: |
+            custom_components/xlab_family_locator/frontend/xlab-family-locator-panel.js
+            custom_components/xlab_family_locator/frontend/maplibre-gl-worker.mjs
+          if-no-files-found: error

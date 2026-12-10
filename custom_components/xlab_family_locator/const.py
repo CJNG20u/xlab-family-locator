@@ -1,0 +1,114 @@
+"""Constants for the xLab Family Locator integration."""
+
+from __future__ import annotations
+
+from typing import Final
+
+DOMAIN: Final = "xlab_family_locator"
+NAME: Final = "xLab Family Locator"
+VERSION: Final = "0.1.0"
+
+# Storage
+STORAGE_VERSION: Final = 1
+STORAGE_KEY: Final = f"{DOMAIN}.storage"
+
+# Panel
+PANEL_URL_PATH: Final = "xlab-family-locator"
+PANEL_WEBCOMPONENT: Final = "xlab-family-locator-panel"
+PANEL_MODULE_FILE: Final = "xlab-family-locator-panel.js"
+PANEL_STATIC_URL: Final = f"/{DOMAIN}_static"
+PANEL_ICON: Final = "mdi:map-marker-radius"
+
+# Config entry options
+CONF_STALE_AFTER_MINUTES: Final = "stale_after_minutes"
+CONF_ALLOW_NON_ADMIN_VIEWERS: Final = "allow_non_admin_viewers"
+CONF_MAP_SOURCE: Final = "map_source"
+CONF_MAP_TILE_URL: Final = "map_tile_url"
+CONF_MAP_ATTRIBUTION: Final = "map_attribution"
+
+DEFAULT_STALE_AFTER_MINUTES: Final = 15
+MIN_STALE_AFTER_MINUTES: Final = 1
+MAX_STALE_AFTER_MINUTES: Final = 1440
+DEFAULT_ALLOW_NON_ADMIN_VIEWERS: Final = False
+DEFAULT_MAP_SOURCE: Final = "amoled"
+MAP_SOURCE_AMOLED: Final = "amoled"
+MAP_SOURCE_CARTO_DARK: Final = "carto_dark"
+MAP_SOURCE_LOCAL_TILES: Final = "local_tiles"
+MAP_SOURCES: Final = (
+    MAP_SOURCE_AMOLED,
+    MAP_SOURCE_CARTO_DARK,
+    MAP_SOURCE_LOCAL_TILES,
+)
+DEFAULT_MAP_TILE_URL: Final = ""
+DEFAULT_MAP_ATTRIBUTION: Final = ""
+CARTO_ATTRIBUTION: Final = "© OpenStreetMap contributors · CARTO"
+
+DEFAULT_OPTIONS: Final[dict[str, object]] = {
+    CONF_STALE_AFTER_MINUTES: DEFAULT_STALE_AFTER_MINUTES,
+    CONF_ALLOW_NON_ADMIN_VIEWERS: DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
+    CONF_MAP_SOURCE: DEFAULT_MAP_SOURCE,
+    CONF_MAP_TILE_URL: DEFAULT_MAP_TILE_URL,
+    CONF_MAP_ATTRIBUTION: DEFAULT_MAP_ATTRIBUTION,
+}
+
+# Stored settings
+CONF_UNIT_SYSTEM: Final = "unit_system"
+CONF_SHOW_PLACE_GEOFENCES: Final = "show_place_geofences"
+CONF_SHOW_ACCURACY: Final = "show_accuracy"
+DEFAULT_UNIT_SYSTEM: Final = "metric"
+DEFAULT_SHOW_PLACE_GEOFENCES: Final = True
+DEFAULT_SHOW_ACCURACY: Final = True
+UNIT_SYSTEMS: Final = ("metric", "imperial")
+
+# Member roles / platforms
+ROLES: Final = ("admin", "member", "dependent")
+PLATFORMS: Final = ("android", "ios", "other")
+ACCENT_COLORS: Final = (
+    "#06B6D4",
+    "#10B981",
+    "#F59E0B",
+    "#8B5CF6",
+    "#EC4899",
+    "#3B82F6",
+)
+
+# Entity domains accepted for each mapping
+TRACKER_DOMAINS: Final = ("person", "device_tracker")
+BATTERY_DOMAINS: Final = ("sensor",)
+CHARGING_DOMAINS: Final = ("binary_sensor", "sensor")
+ACTIVITY_DOMAINS: Final = ("sensor",)
+SPEED_DOMAINS: Final = ("sensor",)
+
+# WebSocket commands
+WS_PREFIX: Final = DOMAIN
+WS_GET_SNAPSHOT: Final = f"{DOMAIN}/get_snapshot"
+WS_SUBSCRIBE: Final = f"{DOMAIN}/subscribe"
+WS_DISCOVER_ENTITIES: Final = f"{DOMAIN}/discover_entities"
+WS_MEMBER_ADD: Final = f"{DOMAIN}/members/add"
+WS_MEMBER_UPDATE: Final = f"{DOMAIN}/members/update"
+WS_MEMBER_REMOVE: Final = f"{DOMAIN}/members/remove"
+WS_MEMBER_SET_SHARING: Final = f"{DOMAIN}/members/set_sharing"
+WS_SETTINGS_UPDATE: Final = f"{DOMAIN}/settings/update"
+
+# Snapshot capability flags. Features that are not implemented in 0.1.0
+# must remain false so the frontend can disable them explicitly.
+CAPABILITIES: Final[dict[str, bool]] = {
+    "liveLocations": True,
+    "battery": True,
+    "activity": True,
+    "speed": True,
+    "zonesReadOnly": True,
+    "memberManagement": True,
+    "sharingControls": True,
+    "tripHistory": False,
+    "savedPlaces": False,
+    "alerts": False,
+    "safety": False,
+    "crashDetection": False,
+    "routing": False,
+    "geocoding": False,
+    "notifications": False,
+    "history": False,
+}
+
+MAP_ATTRIBUTION_URL: Final = "https://www.openstreetmap.org/copyright"

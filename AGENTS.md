@@ -1,0 +1,380 @@
+# AGENTS.md — Permanent project rules for xLab Family Locator
+
+This file is the authoritative engineering contract for every contributor and coding agent. Read it before changing code. If a request conflicts with these rules, stop and ask the maintainer.
+
+---
+
+## 1. Mission
+
+Build a **free, open-source, privacy-first family location integration for Home Assistant** as a self-hosted alternative to Life360.
+
+The deliverable is a **native Home Assistant custom integration** distributed through **HACS**. It is not a standalone application, not a PWA, not a separate mobile app, and not a cloud service.
+
+### Non-negotiable product constraints
+
+- Native Home Assistant custom integration under `custom_components/xlab_family_locator/`.
+- HACS-compatible repository layout.
+- GPL-3.0-or-later.
+- Original implementation. Do not copy proprietary Life360 code, assets or branding.
+- No standalone app, PWA, Electron wrapper or separate mobile application.
+- No mandatory Docker deployment.
+- No subscriptions, premium tiers, advertisements, telemetry or analytics.
+- No mandatory external account or cloud service.
+- Android and iOS are supported **only** through the official Home Assistant Companion app and its entities.
+- Sensitive data is stored locally by default.
+- Everything must be configurable through the Home Assistant graphical interface. YAML is never required for installation or normal operation.
+- Never modify Home Assistant core files. Custom integration only.
+- Never claim official HACS default-catalog acceptance, Life360 affiliation, end-to-end encryption, reliable crash detection, or physical-device testing that did not happen.
+
+---
+
+## 2. Repository map
+
+```text
+custom_components/xlab_family_locator/
+  __init__.py              Integration setup/unload, entry lifecycle
+  manifest.json            Home Assistant manifest
+  const.py                 Domain constants, defaults, WS command names
+  models.py                Stored member/settings models + validation
+  store.py                 Local Store persistence (no live telemetry)
+  state.py                 Real HA state -> snapshot derivation
+  coordinator.py           Debounced state listener + connection-scoped fan-out
+  auth.py                  Server-side authorization helpers
+  discovery.py             Coordinate-free entity discovery
+  websocket_api.py         Authenticated WebSocket commands
+  config_flow.py           Graphical setup + options flow
+  panel.py                 Static assets + sidebar panel registration
+  translations/en.json     English strings
+  translations/es.json     Spanish strings
+  brand/icon.png           HACS brand asset
+  frontend/                Committed production bundle + MapLibre worker
+frontend/src/              Lit + TypeScript source
+  panel.ts                 Panel shell, navigation, state orchestration
+  adapters/wsAdapter.ts    Production authenticated WebSocket adapter
+  components/map/          MapLibre wrapper + AMOLED style
+  components/ui/           Icons and shared Lit primitives
+  screens/                 Seven preserved screen layouts
+  types/                   TypeScript data contracts + HA structural types
+  utils/                   Framework-free formatters
+  dev/                     Development-only mock adapter (never bundled)
+  tests/                   Vitest tests
+tests/                     pytest + HA test harness
+scripts/                   Build/release verification helpers
+docs/                      Handoff spec + prototype screenshots
+.github/workflows/         CI: hassfest, HACS, Python, frontend, release
+```
+
+The original AI Studio React prototype is preserved in Git history under the tag `ai-studio-prototype`. Do not resurrect it into the production build.
+
+---
+
+## 3. Architecture rules
+
+### 3.1 Backend
+
+- `async_setup` registers the static panel asset path and the WebSocket commands exactly once.
+- `async_setup_entry` loads the store, starts the state listener, registers the sidebar panel and registers the options update listener.
+- `async_unload_entry` stops listeners, flushes storage, removes the panel and releases the data object.
+- `async_remove_entry` deletes the local integration store.
+- Exactly **one** config entry is allowed (`single_config_entry: true`).
+- The integration has no Python package requirements.
+- The integration does not create its own HTTP application server. It uses the existing Home Assistant HTTP server only to serve static panel assets.
+- The integration does not create a `www/` directory outside the integration. Panel assets live inside the integration folder.
+
+### 3.2 Snapshot contract
+
+`state.py` builds a fresh snapshot from the current Home Assistant state machine on demand. Snapshot fields are camelCase to match the TypeScript contract.
+
+- `origin` is always `home_assistant` in production.
+- `members` contains only explicitly enrolled participants.
+- `places` contains real `zone.*` entities, read-only.
+- `trips` and `alerts` are empty arrays in v0.1.0. Never fill them with demonstration data.
+- `capabilities` flags truthfully describe implemented features. Unsupported features must be `false`.
+- `viewer` describes the authenticated user’s server-authoritative permissions.
+- `settings` reflects local configuration; it does not claim features that do not exist.
+
+### 3.3 WebSocket commands
+
+All commands are namespaced `xlab_family_locator/*`.
+
+| Command | Authorization | Purpose |
+| :--- | :--- | :--- |
+| `get_snapshot` | viewer | Authorized initial snapshot |
+| `subscribe` | viewer | Connection-scoped live snapshots |
+| `discover_entities` | admin | Coordinate-free entity candidates |
+| `members/add` | admin | Enroll with explicit consent |
+| `members/update` | admin | Update mapping/display fields |
+| `members/remove` | admin | Remove enrollment |
+| `members/set_sharing` | admin | Pause/resume integration sharing |
+| `settings/update` | admin | Unit/geofence/accuracy settings |
+
+- Commands are registered in `async_setup`.
+- Every handler resolves the loaded data object and fails closed with `not_found` after unload.
+- Admin commands use `@websocket_api.require_admin` **and** re-check the user in the handler.
+- Viewer commands check `allow_non_admin_viewers` on every call.
+- Subscriptions are stored in `connection.subscriptions[msg_id]` and cleaned up on disconnect.
+- Subscription forwards re-check authorization before every send. Revocation sends an `unauthorized` error and removes the subscription.
+- Never broadcast location snapshots via `hass.bus.async_fire`, global dispatcher signals, MQTT, or any shared event that unauthorized users could subscribe to.
+
+### 3.4 Frontend
+
+- Lit + TypeScript only. No React, Preact, Vue, Angular, PWA service worker, iframe app or standalone SPA.
+- The single production entry is `frontend/src/panel.ts`, built to `custom_components/xlab_family_locator/frontend/xlab-family-locator-panel.js`.
+- MapLibre GL JS and its worker must be bundled locally. No runtime CDN imports.
+- CSS, fonts and all production assets are bundled locally.
+- Shadow DOM encapsulates the panel styles. The map element uses light DOM inside the panel shadow root so MapLibre CSS applies.
+- Panel properties: `hass`, `narrow`, `route`, `panel`. Preserve the Home Assistant native sidebar: render a menu button in narrow mode that dispatches `hass-toggle-menu`.
+- Never call `window.alert`, `window.confirm` or `window.open`. Use in-DOM dialogs and inline confirmations.
+- Never put secrets or GPS coordinates in URLs.
+- The panel must degrade gracefully if WebGL is unavailable.
+
+### 3.5 Production vs development data
+
+- Production must **never** fall back to simulated members, coordinates, routes, alerts, battery values, trips or SOS events.
+- `frontend/src/dev/mockAdapter.ts` may contain clearly labelled demonstration data, but it is imported only by `frontend/src/dev/dev.ts` and must not appear in the production bundle.
+- `tests/bundle` asserts the production bundle contains no mock identifiers or demo members.
+- Unsupported screens must show an explicit “Planned for vX.Y.Z” notice and disabled actions. Do not queue fake work.
+
+---
+
+## 4. Security requirements (mandatory)
+
+These are release blockers, not suggestions.
+
+1. **Server-side authorization on every command.** Never trust the frontend for access control.
+2. **Location access is restricted by default** to active Home Assistant administrators. Non-admin viewing requires an explicit administrator opt-in.
+3. **Configuration changes require administrator access.** Members, mappings, sharing and settings cannot be changed by viewers.
+4. **Connection-specific subscriptions.** Do not use unrestricted Home Assistant events for GPS data.
+5. **Re-check permission on every subscription update.** Revocation must stop delivery immediately.
+6. **Never expose unauthenticated location endpoints.** Static assets may be public; data may not.
+7. **Never log GPS coordinates, tokens, phone numbers or credentials.** Log entity IDs only when necessary for diagnosis.
+8. **Never commit real location data, member names, phone numbers or screenshots of a real family.**
+9. **Validate all incoming entity mappings.** Enforce domains, entity ID syntax, uniqueness and existence at enrollment/update time.
+10. **Validate all incoming snapshot data.** Treat Home Assistant state as untrusted input; clamp, coerce and reject invalid values.
+11. **Do not duplicate Recorder data.** The integration stores configuration only; it does not persist GPS history in v0.1.0.
+12. **Document the limits of Home Assistant permissions.** Administrators can read entity state, backups and Recorder. Integration permissions cannot protect unrelated APIs.
+13. **Never claim end-to-end encryption.** The UI says “Local HA”, not E2EE.
+14. **Pausing sharing is integration-level only.** The UI and docs must state that it does not disable Companion app collection.
+15. **No fabricated safety data.** No simulated SOS, crash detection, notifications, trips or emergency services.
+16. **No external routing/geocoding without explicit opt-in.** v0.1.0 performs neither.
+17. **External map tiles are opt-in and documented.** Default is no basemap requests.
+18. **No telemetry, analytics, ads or phone-home behaviour.**
+19. **Keep dependencies minimal.** Remove unused packages (React, Google GenAI, Express, dotenv, etc.).
+20. **Stop background dev servers and temporary test containers after work.** Never run destructive global Docker cleanup.
+
+---
+
+## 5. Entity semantics — never fabricate data
+
+| State | Required representation |
+| :--- | :--- |
+| Live | Fresh tracker state with coordinates; `signalQuality: live` |
+| Stale | Coordinates older than configured threshold; `signalQuality: stale`; show age |
+| Unavailable | Entity state `unavailable`; `signalQuality: unavailable` |
+| Unknown | Entity state `unknown` or no usable coordinates; `signalQuality: unknown` |
+| Sharing paused | `sharingEnabled: false`, `signalQuality: paused`, location/speed/zone omitted |
+| Driving / walking / cycling / stationary | Prefer activity sensor; if derived from real speed, record provenance |
+| Missing sensor | `null` value and “not mapped” / “unavailable” label |
+| Missing battery | `null`, never `0` |
+| Missing accuracy | `null`, never a guessed number |
+| Missing speed | `null`, never `0` unless a real sensor reports zero |
+
+- Never infer “phone offline” or “phone powered off” solely from stale GPS.
+- Never infer a street name without an explicit geocoding provider.
+- Never infer ETA without an explicit routing provider.
+- `device_tracker.speed` is meters per second per Companion docs; convert to mph for the UI. Speed sensors use their declared unit; unknown units are not guessed.
+
+---
+
+## 6. Map rules
+
+- Preserve the AMOLED black visual language, cyan/emerald accents, marker style, animations and navigation.
+- Do **not** re-add the prototype’s fictional road/water/park geometry. The production map must not display invented geography.
+- The default AMOLED source is a black canvas with real markers, real HA zones and real accuracy circles.
+- Optional map sources:
+  - CARTO dark raster (external, opt-in).
+  - Self-hosted/local XYZ raster tiles (opt-in).
+- Respect provider attribution and tile usage policies.
+- Do not send coordinates to routing or geocoding services in v0.1.0.
+- Fit-family, follow-person, selected member/zone focus and stale indicators must work.
+- Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
+
+---
+
+## 7. UI/UX rules
+
+- Preserve all seven screen layouts: Overview, Live Drive, Trips, Alerts, Places, Safety, Settings.
+- Preserve the compact panel header, desktop tab navigation, mobile five-tab bottom navigation, SOS button and brand mark.
+- The Home Assistant native sidebar must remain accessible. On narrow screens, show the sidebar menu button.
+- Respect safe areas with `env(safe-area-inset-bottom)` and dynamic viewport units.
+- Touch targets should remain at least ~34–40 px tall.
+- Respect `prefers-reduced-motion`.
+- Use semantic buttons, `aria-current`, `aria-pressed`, `role="switch"`, labels and keyboard handlers.
+- Never hide important state behind color alone.
+- Unsupported actions are disabled with an explanation, not silently ignored.
+- Settings must expose the real privacy boundaries in plain language.
+
+---
+
+## 8. Development standards
+
+### TypeScript / Lit
+
+- Strict TypeScript. No implicit `any`; explicit escape hatches need justification.
+- Use Lit decorators consistently.
+- Reuse framework-independent utilities and types.
+- Keep production code free of `console.*` (ESLint blocks it).
+- No external CDN imports or runtime script injection.
+- Keep `?inline` CSS and local assets compatible with the Vite library build.
+- Run `npm run typecheck`, `npm run lint`, `npm run build`, `npm test`.
+
+### Python
+
+- Target Home Assistant 2026.10+ running on Python 3.14.
+- Use `voluptuous as vol` (aliased to Probatio by Home Assistant). Do not import `probatio` directly in a way that breaks older supported versions.
+- Type annotations everywhere.
+- Ruff formatting and linting are mandatory.
+- Async I/O only; do not block the event loop.
+- Use Home Assistant helpers (`Store`, `async_call_later`, `panel_custom`, `websocket_api`) rather than custom infrastructure.
+- No `time.sleep`, blocking requests, or ad-hoc HTTP servers.
+- No sensitive data in logs or diagnostics.
+
+### Commit and PR discipline
+
+- Do not overwrite unrelated user changes.
+- Keep changes within the requested version scope.
+- Add or update tests for behavior changes.
+- Update `CHANGELOG.md` for user-visible changes.
+- Do not weaken security to make a test pass.
+
+---
+
+## 9. Testing gates
+
+Every release candidate must pass:
+
+### Backend
+- Integration setup and unload.
+- Config flow and options flow.
+- Entity discovery and mapping validation.
+- Missing/unavailable sensors.
+- Stale GPS.
+- Member enrollment, update and removal.
+- Sharing pause/resume.
+- Unauthorized WebSocket commands.
+- Unauthorized subscriptions.
+- Permission revocation.
+- Failure after unload.
+- Store contains no coordinates.
+
+### Frontend
+- Type checking.
+- ESLint.
+- Production build.
+- Formatter utilities.
+- WS adapter commands.
+- Map lifecycle cleanup.
+- Mobile/desktop navigation rendering.
+- Planned screens remain disabled.
+- Production bundle contains no mock/demo data, no external JS CDN and no E2EE claim.
+- Local MapLibre worker present.
+
+### CI
+- Hassfest.
+- HACS integration validation.
+- Python lint + tests.
+- Frontend lint + typecheck + build + tests.
+- Release artifact validation.
+
+Do not claim physical Android/iOS testing unless it actually happened. Automated jsdom tests are not physical-device tests.
+
+---
+
+## 10. Release and HACS rules
+
+- `manifest.json` version, `package.json` version and release tag must agree.
+- The compiled panel and `maplibre-gl-worker.mjs` must be committed inside the integration.
+- Users must not need Node/npm to install.
+- `hacs.json` must remain valid.
+- Brand assets must exist (`brand/icon.png`).
+- README must explain HACS custom-repository installation and must not claim default-catalog inclusion.
+- Do not publish a stable `v1.0.0` until the roadmap's security audit, accessibility work, performance work and physical-device testing are complete.
+- Tagged releases may be pre-releases until then.
+- Never rewrite published release artifacts.
+
+---
+
+## 11. Development environment rules (this Proxmox CT)
+
+- 4 CPU cores, 6 GB RAM, ~40 GB disk. Avoid waste.
+- Prefer the repository-local `.venv` and `node_modules`.
+- If Docker is required: use temporary containers, no restart policies, stop containers after testing, remove temporary containers, preserve volumes, never run global destructive cleanup.
+- Do not leave dev servers (`npm run dev`, pytest servers, etc.) running after work.
+- Do not touch unrelated repositories or Docker resources.
+- Use `/tmp/opencode` for scratch files when possible.
+
+---
+
+## 12. Version 0.1.0 scope discipline
+
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based enrollment, mapping, live map, battery, activity, speed, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations.
+
+**Explicitly not implemented:** trip detection, history, routes, statistics, routing/ETA, saved-place editing, geofencing, alerts, notifications, SOS, emergency contacts, crash detection, retention/purge, per-member viewer permissions, OwnTracks, offline recovery.
+
+Do not expand beyond v0.1.0 in this release line. Do not simulate unfinished features.
+
+---
+
+## 13. Roadmap
+
+### v0.2.0
+- Trip detection.
+- Historical GPS routes (recorded vs estimated gaps, clearly labelled).
+- Distance and driving statistics.
+- Optional routing and ETA providers with explicit opt-in and privacy documentation.
+- Configurable retention and purge.
+
+### v0.3.0
+- Saved places and editing.
+- Geofencing.
+- Arrival/departure notifications.
+- Scheduled location alerts.
+- Low-battery notifications.
+
+### v0.4.0
+- Manual SOS with explicit confirmation.
+- Emergency contacts.
+- Advanced privacy controls and per-member permissions.
+- Personal history deletion.
+- Audited notification delivery.
+
+### v0.5.0
+- Optional OwnTracks integration.
+- Offline location recovery where platform support exists.
+- Research experimental crash detection. Never claim reliable crash detection without native sensor support and validated testing.
+
+### v0.9.0
+- Security audit.
+- Performance optimization.
+- Accessibility audit.
+- Physical Android and iOS testing.
+
+### v1.0.0
+- Stable public release.
+- Complete documentation.
+- HACS default catalog submission.
+
+---
+
+## 14. Definition of done for every change
+
+A change is done only when:
+
+1. The code is implemented, not scaffolded.
+2. Security invariants are preserved.
+3. Tests are added/updated and pass.
+4. Frontend builds with local assets.
+5. `python scripts/verify_release.py` passes when packaging changes.
+6. Docs/AGENTS/CHANGELOG are updated when rules or behavior change.
+7. No dev servers, containers or temporary processes are left running.
+8. The change is committed with a clear message.

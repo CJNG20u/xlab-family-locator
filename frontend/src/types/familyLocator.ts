@@ -1,0 +1,341 @@
+/**
+ * Backend-agnostic data contracts for the xLab Family Locator panel.
+ *
+ * The production adapter fills these values exclusively from authenticated
+ * Home Assistant WebSocket snapshots. Unsupported features are represented by
+ * explicit capability flags and nullable telemetry, never by simulated data.
+ */
+
+export type DataOrigin = 'home_assistant' | 'demo';
+
+export type ScreenId =
+  | 'overview'
+  | 'live_driving'
+  | 'trips'
+  | 'alerts'
+  | 'places'
+  | 'safety'
+  | 'settings';
+
+export type UnitSystem = 'imperial' | 'metric';
+
+export type MovementState =
+  | 'driving'
+  | 'walking'
+  | 'cycling'
+  | 'stationary'
+  | 'unknown';
+
+export type SignalQuality =
+  | 'live'
+  | 'stale'
+  | 'unavailable'
+  | 'unknown'
+  | 'paused';
+
+export type EntityStatus = 'available' | 'unavailable' | 'unknown' | 'missing' | 'not_mapped';
+
+export type Coordinate = [number, number]; // [lng, lat]
+
+export interface MemberLocation {
+  lat: number;
+  lng: number;
+  accuracyMeters: number | null;
+  heading?: number | null;
+  altitudeMeters?: number | null;
+}
+
+export interface SensorDescriptor {
+  entityId: string | null;
+  status: EntityStatus;
+  state: string | null;
+  unit: string | null;
+  lastUpdatedIso: string | null;
+}
+
+export interface FamilyMember {
+  id: string;
+  name: string;
+  initials: string;
+  avatarUrl?: string | null;
+  accentColor: string;
+  role: 'admin' | 'member' | 'dependent';
+  deviceModel: string;
+  platform: 'android' | 'ios' | 'other';
+  privacyMode: 'home_assistant_local';
+  sharingEnabled: boolean;
+
+  trackerEntityId: string;
+  batteryEntityId: string | null;
+  chargingEntityId: string | null;
+  activityEntityId: string | null;
+  speedEntityId: string | null;
+
+  deviceState: string | null;
+  entityStatus: EntityStatus;
+  location: MemberLocation | null;
+  movementState: MovementState;
+  movementSource: 'activity_sensor' | 'speed_sensor' | 'device_tracker' | 'speed' | 'unknown' | 'paused';
+  activityLabel: string | null;
+  signalQuality: SignalQuality;
+  locationLabel: string | null;
+  zoneId: string | null;
+  zoneName: string | null;
+  savedPlaceId?: string | null;
+  savedPlaceName?: string | null;
+
+  batteryPercent: number | null;
+  isCharging: boolean | null;
+  speedMph: number | null;
+  speedSource: 'speed_sensor' | 'device_tracker' | null;
+  distanceFromHomeMiles: number | null;
+  etaMinutes: number | null;
+  etaDestination: string | null;
+  lastUpdatedIso: string | null;
+  locationUpdatedIso: string | null;
+  staleAfterMinutes: number;
+  warnings: string[];
+  sensors: {
+    tracker: SensorDescriptor;
+    battery: SensorDescriptor;
+    charging: SensorDescriptor;
+    activity: SensorDescriptor;
+    speed: SensorDescriptor;
+  };
+  consentAt: string;
+}
+
+export interface SavedPlace {
+  id: string;
+  name: string;
+  category: 'home' | 'work' | 'school' | 'custom';
+  address: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  haZoneEntityId?: string;
+  passive?: boolean;
+  readOnly?: boolean;
+}
+
+export interface TripRecord {
+  id: string;
+  memberId: string;
+  status: 'active' | 'completed';
+  startedAtIso: string;
+  endedAtIso: string | null;
+  startLabel: string;
+  endLabel: string;
+  startPlaceId?: string;
+  endPlaceId?: string;
+  durationMinutes: number;
+  distanceMiles: number;
+  avgSpeedMph: number;
+  maxSpeedMph: number;
+  hasEstimatedSegments: boolean;
+  segments: RouteSegment[];
+}
+
+export interface RouteSegment {
+  id: string;
+  coordinates: Coordinate[];
+  source: 'recorded_gps' | 'estimated_gap';
+}
+
+export type AlertTriggerType =
+  | 'arrival'
+  | 'departure'
+  | 'scheduled_arrival'
+  | 'scheduled_departure'
+  | 'low_battery'
+  | 'location_unavailable';
+
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export interface SmartAlert {
+  id: string;
+  name: string;
+  memberId: string;
+  triggerType: AlertTriggerType;
+  placeId?: string;
+  scheduledTime?: string;
+  batteryThreshold?: number;
+  unavailableMinutes?: number;
+  days: Weekday[];
+  recipientMemberIds: string[];
+  paused: boolean;
+  lastTriggeredIso?: string;
+}
+
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  relation: string;
+  phone: string;
+  notifyService: string;
+  enabled: boolean;
+}
+
+export interface EmergencyIncident {
+  id: string;
+  type: 'manual_sos' | 'test_drill';
+  memberId: string;
+  triggeredAtIso: string;
+  locationLabel: string;
+  lat: number;
+  lng: number;
+  status: 'active' | 'resolved' | 'cancelled';
+  note: string;
+}
+
+export interface SafetyConfig {
+  sosEnabled: boolean;
+  crashDetectionExperimental: boolean;
+  crashDetectionSupported: boolean;
+  crashCountdownSeconds: number;
+  emergencyContacts: EmergencyContact[];
+  incidents: EmergencyIncident[];
+}
+
+export interface NotificationPreferences {
+  pushEnabled: boolean;
+  criticalSosBypassMute: boolean;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+}
+
+export interface LocatorSettings {
+  unitSystem: UnitSystem;
+  mapSource: 'amoled' | 'carto_dark' | 'local_tiles';
+  mapTileUrl: string;
+  mapAttribution: string;
+  showTrafficVectors: boolean;
+  showPlaceGeofences: boolean;
+  showAccuracy: boolean;
+  historyRetentionDays: number;
+  notifications: NotificationPreferences;
+  haConnectionStatus: 'demo_mode' | 'connected' | 'reconnecting' | 'offline';
+  respectHaTheme: boolean;
+  staleAfterMinutes: number;
+  allowNonAdminViewers: boolean;
+}
+
+export interface Capabilities {
+  liveLocations: boolean;
+  battery: boolean;
+  activity: boolean;
+  speed: boolean;
+  zonesReadOnly: boolean;
+  memberManagement: boolean;
+  sharingControls: boolean;
+  tripHistory: boolean;
+  savedPlaces: boolean;
+  alerts: boolean;
+  safety: boolean;
+  crashDetection: boolean;
+  routing: boolean;
+  geocoding: boolean;
+  notifications: boolean;
+  history: boolean;
+}
+
+export interface ViewerInfo {
+  isAdmin: boolean;
+  canConfigure: boolean;
+  canView: boolean;
+}
+
+export interface IntegrationInfo {
+  domain: string;
+  version: string;
+  staleAfterMinutes: number;
+  recorderHistory: boolean;
+}
+
+export interface FamilyLocatorSnapshot {
+  origin: DataOrigin;
+  generatedAtIso: string;
+  members: FamilyMember[];
+  trips: TripRecord[];
+  alerts: SmartAlert[];
+  places: SavedPlace[];
+  safety: SafetyConfig;
+  settings: LocatorSettings;
+  capabilities: Capabilities;
+  viewer: ViewerInfo;
+  integration: IntegrationInfo;
+}
+
+export interface DiscoveredEntity {
+  entityId: string;
+  name: string;
+  domain: string;
+  state: string | null;
+  status: EntityStatus;
+  deviceClass: string | null;
+  unit: string | null;
+  icon: string | null;
+  lastUpdatedIso: string | null;
+  deviceModel: string | null;
+  manufacturer: string | null;
+  platform: string | null;
+  mappedMemberId: string | null;
+  mappedMemberName: string | null;
+  hasLocation: boolean;
+}
+
+export interface EntityDiscovery {
+  persons: DiscoveredEntity[];
+  deviceTrackers: DiscoveredEntity[];
+  batteries: DiscoveredEntity[];
+  charging: DiscoveredEntity[];
+  activity: DiscoveredEntity[];
+  speed: DiscoveredEntity[];
+  generatedAtIso: string;
+}
+
+export interface AddFamilyMemberInput {
+  name: string;
+  role: FamilyMember['role'];
+  platform: FamilyMember['platform'];
+  device_model: string;
+  tracker_entity_id: string;
+  battery_entity_id?: string | null;
+  charging_entity_id?: string | null;
+  activity_entity_id?: string | null;
+  speed_entity_id?: string | null;
+  sharing_enabled?: boolean;
+  consent_given: true;
+}
+
+export interface EntityMappingUpdate {
+  name?: string;
+  role?: FamilyMember['role'];
+  platform: FamilyMember['platform'];
+  device_model?: string;
+  tracker_entity_id: string;
+  battery_entity_id?: string | null;
+  charging_entity_id?: string | null;
+  activity_entity_id?: string | null;
+  speed_entity_id?: string | null;
+}
+
+export interface SettingsUpdate {
+  unit_system?: UnitSystem;
+  show_place_geofences?: boolean;
+  show_accuracy?: boolean;
+}
+
+export interface FamilyLocatorAdapter {
+  readonly origin: DataOrigin;
+  getSnapshot(): Promise<FamilyLocatorSnapshot>;
+  subscribe(listener: (snapshot: FamilyLocatorSnapshot) => void): () => void;
+  subscribeStatus?(listener: (status: 'connected' | 'reconnecting' | 'offline') => void): () => void;
+  discoverEntities(): Promise<EntityDiscovery>;
+  addFamilyMember(input: AddFamilyMemberInput): Promise<{ memberId: string }>;
+  updateMemberEntityMapping(memberId: string, mapping: EntityMappingUpdate): Promise<void>;
+  updateMemberSharing(memberId: string, sharingEnabled: boolean): Promise<void>;
+  removeFamilyMember(memberId: string): Promise<void>;
+  updateSettings(patch: SettingsUpdate): Promise<void>;
+}

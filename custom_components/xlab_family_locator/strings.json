@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up xLab Family Locator",
+        "description": "Create the local family location panel. No cloud account, subscription or external service is required. After setup, open the sidebar panel to enroll family members with their consent.",
+        "data": {
+          "stale_after_minutes": "Mark a location as stale after",
+          "allow_non_admin_viewers": "Allow non-admin Home Assistant users to view family locations"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "xLab Family Locator is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "xLab Family Locator options",
+        "description": "Location data stays inside your Home Assistant instance. External raster tiles are optional and reveal the viewed map area to the tile provider. See the documentation for privacy details.",
+        "data": {
+          "stale_after_minutes": "Mark a location as stale after",
+          "allow_non_admin_viewers": "Allow non-admin Home Assistant users to view family locations",
+          "map_source": "Map source",
+          "map_tile_url": "Local raster tile URL template",
+          "map_attribution": "Map attribution text"
+        }
+      }
+    },
+    "error": {
+      "invalid_map_source": "Choose a supported map source.",
+      "tile_url_required": "A raster tile URL is required for self-hosted or local tiles."
+    }
+  }
+}

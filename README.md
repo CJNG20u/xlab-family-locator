@@ -1,0 +1,261 @@
+# xLab Family Locator
+
+Privacy-first, self-hosted family location tracking for **Home Assistant**, distributed as a **HACS custom integration**.
+
+xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
+
+> **Project status: v0.1.0.** The live family map, member enrollment, entity mapping, battery/activity/speed display, location freshness, sharing controls and basic settings are functional. Trip history, smart alerts, saved-place editing and SOS are intentionally marked **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+
+<p align="center">
+  <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
+  <img src="docs/screenshots/Screenshot_20261210-105101_45e7c837.png" alt="xLab Family Locator trips design reference" width="260" />
+  <img src="docs/screenshots/Screenshot_20261210-105113_d1aa633d.png" alt="xLab Family Locator settings design reference" width="260" />
+</p>
+
+<p align="center"><em>Design references from the preserved AI Studio prototype. The production panel renders real Home Assistant data, not the fictional demonstration family shown in the prototype screenshots.</em></p>
+
+---
+
+## What works in v0.1.0
+
+| Capability | Status | Notes |
+| :--- | :--- | :--- |
+| HACS custom integration | ✅ | `custom_components/xlab_family_locator` |
+| Native Home Assistant sidebar panel | ✅ | Lit + TypeScript, registered with `panel_custom` |
+| Graphical setup and options | ✅ | No YAML required |
+| Member enrollment with consent | ✅ | Explicit consent checkbox and stored consent timestamp |
+| Person / device tracker mapping | ✅ | `person.*` and `device_tracker.*` |
+| Battery, charging, activity, speed mapping | ✅ | Optional; missing sensors stay `null` / “not mapped” |
+| Real-time family map | ✅ | MapLibre GL JS, bundled locally |
+| AMOLED design | ✅ | Original black/cyan/emerald visual language preserved |
+| GPS accuracy circles | ✅ | Uses the tracker’s reported `gps_accuracy` |
+| Stale location detection | ✅ | Configurable threshold; never labels a phone “offline” from stale GPS alone |
+| Pausing / resuming sharing | ✅ | Integration-level only; see privacy limitations below |
+| Member removal | ✅ | Removes stored mapping and consent record |
+| Units, zone overlays, accuracy toggle | ✅ | Stored locally |
+| HA zone display | ✅ | Read-only from real `zone.*` entities |
+| Mobile bottom navigation / safe areas | ✅ | Android & iOS Companion WebViews |
+| Local map source / optional external tiles | ✅ | AMOLED canvas by default; local tiles supported |
+| Trip history, routes, distance stats | 🕒 Planned v0.2.0 | Disabled in v0.1.0; no fake routes |
+| Geofencing, saved places, alerts | 🕒 Planned v0.3.0 | Disabled |
+| SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
+| Recorder history duplication | ❌ | Not implemented by design |
+
+The interface also preserves the seven original screen layouts: Overview, Live Drive, Trips, Alerts, Places, Safety and Settings. Unfinished screens display an explicit “Planned for vX.Y.Z” notice and disabled actions.
+
+---
+
+## Installation (HACS custom repository)
+
+1. Install [HACS](https://hacs.xyz/) if you have not already.
+2. In Home Assistant, open **HACS → Integrations**.
+3. Open the three-dot menu → **Custom repositories**.
+4. Add `https://github.com/CJNG20u/xlab-family-locator` with category **Integration**.
+5. Download **xLab Family Locator** from HACS.
+6. Restart Home Assistant.
+7. Go to **Settings → Devices & services → Add integration → xLab Family Locator**.
+8. Complete the graphical setup.
+9. Open **xLab Family Locator** in the Home Assistant sidebar.
+10. Add each participant in **Settings → Add Member**, choose their Companion entities, and confirm consent.
+
+The released integration includes the compiled frontend and MapLibre worker. Users do **not** need Node.js, npm or any build tool.
+
+### Manual installation
+
+Copy `custom_components/xlab_family_locator/` into your Home Assistant `config/custom_components/` directory, restart, then add the integration from the UI. Do not copy the repository root into `custom_components`.
+
+### Updating
+
+Update through HACS and restart Home Assistant. Your locally stored enrollment and consent data is preserved.
+
+---
+
+## First-time setup
+
+1. **Add the integration** with **Settings → Devices & services**. Choose a stale threshold and whether non-admin HA users may view locations (default: administrators only).
+2. **Open the sidebar panel.** The panel appears after the integration is configured.
+3. **Add a family member.** Select a `person.*` or `device_tracker.*` entity. Optionally map battery, charging, activity and speed sensors.
+4. **Confirm consent.** Enrollment is never automatic. xLab Family Locator does not enroll every discovered device.
+5. **Choose a map source** in integration options:
+   - **AMOLED** (default): no basemap requests at all; real markers, HA zones and accuracy circles on a black canvas.
+   - **CARTO dark raster**: optional external OpenStreetMap/CARTO tiles.
+   - **Local tiles**: your own XYZ raster tile URL (for example a self-hosted map server).
+6. **Pause sharing** at any time from the member card in Settings.
+
+### Recommended Companion entities
+
+The official Companion app creates entities whose names depend on the device. Typical mappings:
+
+| Data | Entity examples |
+| :--- | :--- |
+| Location / presence | `person.alex`, `device_tracker.alex_phone` |
+| Battery | `sensor.alex_phone_battery_level` |
+| Charging | `binary_sensor.alex_phone_is_charging` |
+| Activity | `sensor.alex_phone_activity` |
+| Speed | `sensor.alex_phone_speed` or the `speed` attribute on `device_tracker` |
+
+Android and iOS expose different sensors. Missing sensors are shown as “not mapped” — the integration never invents a value.
+
+---
+
+## Privacy and security
+
+xLab Family Locator handles sensitive family location data. Read this section before deploying it.
+
+### What the integration stores
+
+- Participant display name, role, platform, device model and entity mappings.
+- Consent timestamp.
+- Sharing state and display preferences (units, zone overlays, accuracy circles).
+- Map source configuration in the Home Assistant config entry.
+
+It does **not** store live GPS coordinates, speed or battery values in its own store. Those values are derived from the Home Assistant state machine each time an authorized client requests a snapshot. This avoids duplicating sensitive data into a second database.
+
+### Authentication and authorization
+
+- All panel traffic uses Home Assistant’s authenticated WebSocket API.
+- Every command checks the connected HA user server-side.
+- Configuration commands require an active Home Assistant administrator.
+- Location snapshots are administrator-only by default.
+- An administrator may explicitly allow other authenticated, active HA users to view locations in the integration options.
+- Subscription updates are connection-specific and re-check authorization before every send. Revoking viewer access stops the subscription.
+- No global Home Assistant event broadcasts location data.
+- No unauthenticated location HTTP endpoint exists.
+
+### Important limitations
+
+- **This is not end-to-end encryption.** Home Assistant administrators can read entity state, backups and the Recorder database.
+- Integration-level permissions cannot protect location data exposed through unrelated Home Assistant APIs, dashboards, exports, MQTT bridges, templates or the Recorder.
+- Home Assistant’s entity and Recorder permission model is broader than this integration. Review who has administrator access to your instance.
+- Pausing sharing in xLab Family Locator hides the member from this panel. It **does not** disable the Companion app’s underlying location collection or stop the Companion app from reporting location to Home Assistant.
+- The integration does not log GPS coordinates or credentials.
+- External raster tiles are optional. When enabled, the tile provider sees the map area you view. No GPS coordinates are sent to routing or geocoding services; xLab Family Locator does not perform routing or reverse geocoding in v0.1.0.
+- The default AMOLED map source makes no basemap requests. All production JavaScript, CSS, fonts and the MapLibre worker are bundled locally; no external JavaScript CDN is used.
+
+### Android and iOS background GPS limitations
+
+Location freshness depends on the Companion app and the operating system, not on this integration.
+
+- **Android:** background location updates typically arrive every 1–3 minutes depending on Google’s fused location provider, battery optimisation and sensor settings. High-accuracy mode can update every few seconds but drains battery. See the [Companion location documentation](https://companion.home-assistant.io/docs/core/location/).
+- **iOS:** updates may be driven by significant-location changes, geofence transitions, background fetch and app opens. iOS may deliver updates much less frequently, sometimes only every 15 minutes or after a cell-tower change. See the same Companion documentation.
+- A stale marker means “no recent update”, **not** “the phone is powered off”. xLab Family Locator deliberately avoids that inference.
+- If the Companion app is set to “Zone Name Only” or location is disabled, GPS coordinates will not be available. The panel shows the resulting unknown/unavailable state.
+
+---
+
+## Security model summary
+
+| Actor | Permission |
+| :--- | :--- |
+| Unauthenticated visitor | No panel data; no location endpoint |
+| Authenticated non-admin HA user | Denied by default; may be allowed read-only in options |
+| Home Assistant administrator | View + configure members, mappings and settings |
+| Integration unloaded | Commands fail closed with `not_found` |
+| Sharing paused member | Location, speed and zone omitted from snapshots |
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and the full threat model.
+
+---
+
+## Map behaviour
+
+- The prototype’s fictional street grid was removed. Production never draws invented roads or routes.
+- The default AMOLED style is a true black canvas. Real member markers, real Home Assistant zone polygons and GPS accuracy circles are rendered.
+- Zones are read from real `zone.*` entities and are read-only in v0.1.0.
+- “Follow person” mode centers the map on the selected member.
+- “Fit Family” fits all members with a location.
+- Stale markers use an amber ring and reduced opacity.
+- Accuracy circles use the tracker’s reported `gps_accuracy`; if it is missing, no accuracy value is fabricated.
+
+---
+
+## Requirements
+
+- Home Assistant **2026.10.0** or newer (automated test suite runs against Home Assistant 2026.10.4).
+- The official Home Assistant Companion app on Android and/or iOS.
+- A Home Assistant user account with administrator access for configuration.
+- No Python `requirements` and no external service.
+
+HACS installs the integration; the compiled panel is already present in the repository.
+
+---
+
+## Development
+
+### Frontend
+
+```bash
+npm ci
+npm run typecheck
+npm run lint
+npm run build
+npm test
+```
+
+- `npm run dev` starts a standalone Lit development preview with an isolated mock adapter.
+- Production source lives in `frontend/src/`.
+- Build output is written to `custom_components/xlab_family_locator/frontend/` and **must be committed** for HACS releases.
+- The mock adapter is imported only by the development entry and is verified absent from the production bundle.
+
+### Backend
+
+```bash
+python -m venv .venv   # or: uv venv .venv --python 3.14
+pip install -r requirements-test.txt
+ruff check custom_components tests
+ruff format --check custom_components tests
+pytest
+```
+
+### Release artifact validation
+
+```bash
+npm run build
+python scripts/verify_release.py
+```
+
+This checks the manifest, HACS metadata, translations, brand icon, compiled panel, local MapLibre worker, mobile safe-area CSS and the absence of demo data or external JavaScript CDNs.
+
+### Reference material
+
+- [Frontend handoff and Lit conversion specification](docs/FRONTEND_HANDOFF.md)
+- [AGENTS.md](AGENTS.md) — permanent project rules and architecture
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [CHANGELOG.md](CHANGELOG.md)
+
+The original AI Studio React prototype is preserved in Git history under the `ai-studio-prototype` tag. It is not shipped.
+
+---
+
+## Roadmap
+
+| Version | Scope |
+| :--- | :--- |
+| **0.1.0** | Installable HACS integration, native panel, enrollment, mapping, live map, battery/activity/speed, freshness, sharing controls, settings, secure live updates |
+| 0.2.0 | Trip detection, historical GPS routes, distance/driving statistics, optional routing/ETA providers |
+| 0.3.0 | Saved places, geofencing, arrival/departure notifications, scheduled alerts, low-battery notifications |
+| 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, configurable retention, personal history deletion |
+| 0.5.0 | Optional OwnTracks integration, offline recovery where supported, experimental crash-detection research (never claimed without native sensor support) |
+| 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
+| 1.0.0 | Stable release, complete docs, HACS default catalog submission |
+
+---
+
+## Known limitations (v0.1.0)
+
+- No trip detection, route history, geofencing, alerts or SOS yet.
+- No routing, ETA, traffic or reverse geocoding.
+- No crash detection; the UI explicitly marks it unsupported.
+- No physical Android or iOS device testing has been performed for this release. Automated layout and build tests run, but real-device WebView behaviour should be validated by users.
+- No end-to-end encryption.
+- Home Assistant’s Recorder may already retain device tracker history outside this integration’s control.
+- External map tiles are optional and subject to the provider’s terms and attribution requirements.
+- Non-admin viewer access is all-or-nothing for the whole family snapshot in v0.1.0; per-member viewer permissions are planned.
+
+---
+
+## License
+
+GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
+
+xLab Family Locator is an independent open-source project. It is not affiliated with, endorsed by, or sponsored by Life360, Google, MapLibre, CARTO, OpenStreetMap, or the Home Assistant project.

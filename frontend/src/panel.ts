@@ -1,0 +1,654 @@
+import { LitElement, css, html, nothing, unsafeCSS, type TemplateResult } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+
+import { AdapterError, HomeAssistantWsAdapter, type ConnectionStatus } from '@/adapters/wsAdapter';
+import '@/components/map/locator-map';
+import { icon } from '@/components/ui/icons';
+import { connectionBadge, errorBanner } from '@/components/ui/primitives';
+import panelCss from '@/styles/panel.css?inline';
+import type {
+  AddFamilyMemberInput,
+  EntityDiscovery,
+  EntityMappingUpdate,
+  FamilyLocatorAdapter,
+  FamilyLocatorSnapshot,
+  ScreenId,
+  SettingsUpdate,
+} from '@/types/familyLocator';
+import type { HomeAssistant, PanelInfo, PanelRoute } from '@/types/hass';
+import { renderAlerts } from '@/screens/alerts';
+import { renderLiveDriving } from '@/screens/live-driving';
+import { renderOverview } from '@/screens/overview';
+import { renderPlaces } from '@/screens/places';
+import { renderSafety } from '@/screens/safety';
+import { renderSettings } from '@/screens/settings';
+import { renderTrips } from '@/screens/trips';
+
+const DESKTOP_TABS: Array<{ id: ScreenId; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'live_driving', label: 'Live Drive' },
+  { id: 'trips', label: 'Trips' },
+  { id: 'alerts', label: 'Alerts' },
+  { id: 'places', label: 'Places' },
+  { id: 'safety', label: 'Safety' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const MOBILE_NAV: Array<{ id: ScreenId; label: string; iconName: Parameters<typeof icon>[0] }> = [
+  { id: 'overview', label: 'Map', iconName: 'Map' },
+  { id: 'trips', label: 'Trips', iconName: 'Route' },
+  { id: 'alerts', label: 'Alerts', iconName: 'Bell' },
+  { id: 'places', label: 'Places', iconName: 'MapPin' },
+  { id: 'settings', label: 'Settings', iconName: 'Settings' },
+];
+
+function brandMark(): TemplateResult {
+  return html`
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true" class="shrink-0">
+      <rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#0B0E12" stroke="url(#xlabGrad)" stroke-width="1.5" />
+      <circle cx="12" cy="11" r="3.2" stroke="#22D3EE" stroke-width="1.8" />
+      <path d="M12 14.2V18.5M7.5 11H5M19 11H16.5" stroke="#10B981" stroke-width="1.6" stroke-linecap="round" />
+      <defs>
+        <linearGradient id="xlabGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#22D3EE" />
+          <stop offset="1" stop-color="#10B981" />
+        </linearGradient>
+      </defs>
+    </svg>
+  `;
+}
+
+@customElement('xlab-family-locator-panel')
+export class XlabFamilyLocatorPanel extends LitElement {
+  static override styles = [
+    unsafeCSS(panelCss),
+    css`
+      :host {
+        display: block;
+        height: 100%;
+        min-height: 0;
+      }
+      .xlab-shell {
+        height: 100%;
+        min-height: calc(100dvh - var(--header-height, 56px));
+      }
+      @supports not (height: 100dvh) {
+        .xlab-shell {
+          min-height: calc(100vh - var(--header-height, 56px));
+        }
+      }
+    `,
+  ];
+
+  @property({ attribute: false }) public hass?: HomeAssistant;
+  @property({ type: Boolean }) public narrow = false;
+  @property({ attribute: false }) public route?: PanelRoute;
+  @property({ attribute: false }) public panel?: PanelInfo;
+  @property({ attribute: false }) public adapter?: FamilyLocatorAdapter;
+
+  @state() public snapshot: FamilyLocatorSnapshot | null = null;
+  @state() public screen: ScreenId = 'overview';
+  @state() public selectedMemberId: string | null = null;
+  @state() public tripMemberFilter: string | null = null;
+  @state() public connectionStatus: ConnectionStatus = 'reconnecting';
+  @state() public loading = true;
+  @state() public error: string | null = null;
+  @state() public toast: { message: string; kind: 'success' | 'error' } | null = null;
+  @state() public demoMode = false;
+
+  // Overview
+  @state() public overviewFocusNonce = 0;
+
+  // Live driving
+  @state() public liveFollowEnabled = true;
+  @state() public liveFocusNonce = 0;
+
+  // Trips
+  @state() public tripsDateFilter: 'today' | '24h' | '3d' | '7d' | 'custom' = '7d';
+  @state() public tripsMemberFilter = 'all';
+  @state() public tripsSelectedId: string | null = null;
+  @state() public tripsExpandedId: string | null = null;
+  @state() public tripsCustomStart = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  @state() public tripsCustomEnd = new Date().toISOString().slice(0, 10);
+  @state() public tripsFocusNonce = 0;
+
+  // Places
+  @state() public placesSelectedId: string | null = null;
+  @state() public placesFocusNonce = 0;
+
+  // Settings / enrollment
+  @state() public addMemberOpen = false;
+  @state() public addMemberError: string | null = null;
+  @state() public addMemberSaving = false;
+  @state() public addMemberDiscovery: EntityDiscovery | null = null;
+  @state() public addMemberDiscoveryLoading = false;
+  @state() public addName = '';
+  @state() public addRole: 'admin' | 'member' | 'dependent' = 'member';
+  @state() public addPlatform: 'android' | 'ios' | 'other' = 'android';
+  @state() public addModel = '';
+  @state() public addTracker = '';
+  @state() public addBattery = '';
+  @state() public addCharging = '';
+  @state() public addActivity = '';
+  @state() public addSpeed = '';
+  @state() public addSharing = true;
+  @state() public addConsent = false;
+  @state() public editingMemberId: string | null = null;
+  @state() public editName = '';
+  @state() public editRole: 'admin' | 'member' | 'dependent' = 'member';
+  @state() public editPlatform: 'android' | 'ios' | 'other' = 'android';
+  @state() public editModel = '';
+  @state() public editTracker = '';
+  @state() public editBattery = '';
+  @state() public editCharging = '';
+  @state() public editActivity = '';
+  @state() public editSpeed = '';
+  @state() public editError: string | null = null;
+  @state() public editSaving = false;
+  @state() public pendingRemoveMemberId: string | null = null;
+  @state() public discovery: EntityDiscovery | null = null;
+  @state() public discoveryLoading = false;
+  @state() public discoveryError: string | null = null;
+
+  private initialized = false;
+  private initializing = false;
+  private unsubscribeSnapshot: (() => void) | null = null;
+  private unsubscribeStatus: (() => void) | null = null;
+  private toastTimer: number | null = null;
+  private lastHass: HomeAssistant | null = null;
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.teardownAdapter();
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+  }
+
+  protected override willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has('hass') && this.hass && this.hass !== this.lastHass) {
+      this.lastHass = this.hass;
+      void this.initializeAdapter();
+    }
+    if (changed.has('adapter') && this.adapter && !this.initialized) {
+      void this.initializeAdapter();
+    }
+  }
+
+  private async initializeAdapter(): Promise<void> {
+    if (this.initialized || this.initializing) return;
+    if (!this.adapter && !this.hass) return;
+    this.initializing = true;
+    this.loading = true;
+    this.error = null;
+
+    try {
+      if (!this.adapter) {
+        if (!this.hass) return;
+        this.adapter = new HomeAssistantWsAdapter(this.hass);
+      }
+      const adapter = this.adapter;
+      this.demoMode = adapter.origin === 'demo';
+      this.unsubscribeSnapshot = adapter.subscribe((snapshot) => this.applySnapshot(snapshot));
+      this.unsubscribeStatus = adapter.subscribeStatus?.((status) => {
+        const wasDisconnected = this.connectionStatus !== 'connected';
+        this.connectionStatus = status;
+        if (status === 'connected' && wasDisconnected) {
+          void this.refreshSnapshot();
+        }
+      }) ?? null;
+      this.initialized = true;
+      await this.refreshSnapshot();
+    } catch (error) {
+      this.error = this.errorMessage(error);
+      this.loading = false;
+    } finally {
+      this.initializing = false;
+    }
+  }
+
+  private teardownAdapter(): void {
+    this.unsubscribeSnapshot?.();
+    this.unsubscribeSnapshot = null;
+    this.unsubscribeStatus?.();
+    this.unsubscribeStatus = null;
+    this.initialized = false;
+  }
+
+  private errorMessage(error: unknown): string {
+    if (error instanceof AdapterError) {
+      if (error.code === 'unauthorized') {
+        return 'You are not authorized to view family locations. Ask a Home Assistant administrator to grant access.';
+      }
+      if (error.code === 'not_found' || error.code === 'not_loaded') {
+        return 'xLab Family Locator is not configured or is currently unloaded. Open Settings → Devices & services to finish setup.';
+      }
+      return error.message;
+    }
+    return error instanceof Error ? error.message : 'Unable to reach Home Assistant.';
+  }
+
+  public async refreshSnapshot(): Promise<void> {
+    if (!this.adapter || !this.initialized) return;
+    try {
+      this.applySnapshot(await this.adapter.getSnapshot());
+    } catch (error) {
+      this.error = this.errorMessage(error);
+      this.loading = false;
+    }
+  }
+
+  private applySnapshot(snapshot: FamilyLocatorSnapshot): void {
+    this.snapshot = snapshot;
+    this.loading = false;
+    this.error = null;
+    this.connectionStatus = 'connected';
+    const memberExists = snapshot.members.some(
+      (member) => member.id === this.selectedMemberId
+    );
+    if (!memberExists) {
+      const firstLocated = snapshot.members.find((member) => member.location);
+      this.selectedMemberId = firstLocated?.id ?? snapshot.members[0]?.id ?? null;
+    }
+    if (
+      this.placesSelectedId &&
+      !snapshot.places.some((place) => place.id === this.placesSelectedId)
+    ) {
+      this.placesSelectedId = snapshot.places[0]?.id ?? null;
+    }
+    if (!this.placesSelectedId && snapshot.places.length > 0) {
+      this.placesSelectedId = snapshot.places[0]?.id ?? null;
+    }
+  }
+
+  public retry(): void {
+    this.teardownAdapter();
+    void this.initializeAdapter();
+  }
+
+  public showToast(message: string, kind: 'success' | 'error' = 'success'): void {
+    this.toast = { message, kind };
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toast = null;
+      this.toastTimer = null;
+    }, 3200);
+  }
+
+  public navigate(screen: ScreenId): void {
+    this.screen = screen;
+    if (screen === 'trips') this.tripMemberFilter = null;
+    if (screen === 'settings') void this.loadDiscovery();
+  }
+
+  public openMemberTrips(memberId: string): void {
+    this.tripMemberFilter = memberId;
+    this.tripsMemberFilter = memberId;
+    this.tripsSelectedId = null;
+    this.tripsExpandedId = null;
+    this.screen = 'trips';
+  }
+
+  public openLiveDriving(memberId: string): void {
+    this.selectedMemberId = memberId;
+    this.liveFocusNonce += 1;
+    this.screen = 'live_driving';
+  }
+
+  public selectMember(memberId: string): void {
+    this.selectedMemberId = memberId || null;
+  }
+
+  public focusOverview(memberId: string | null, placeId: string | null = null): void {
+    if (memberId !== null) this.selectedMemberId = memberId;
+    if (placeId !== null) this.placesSelectedId = placeId;
+    this.overviewFocusNonce += 1;
+  }
+
+  public async updateSettings(patch: SettingsUpdate): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.updateSettings(patch);
+      this.showToast('Settings updated');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async updateMemberSharing(memberId: string, enabled: boolean): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.updateMemberSharing(memberId, enabled);
+      this.showToast(enabled ? 'Location sharing resumed' : 'Location sharing paused');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async removeMember(memberId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.removeFamilyMember(memberId);
+      this.pendingRemoveMemberId = null;
+      this.showToast('Member removed');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async loadDiscovery(force = false): Promise<void> {
+    if (!this.adapter || !this.snapshot?.viewer.canConfigure) return;
+    if (this.discoveryLoading) return;
+    if (this.discovery && !force) return;
+    this.discoveryLoading = true;
+    this.discoveryError = null;
+    try {
+      this.discovery = await this.adapter.discoverEntities();
+    } catch (error) {
+      this.discoveryError = this.errorMessage(error);
+    } finally {
+      this.discoveryLoading = false;
+    }
+  }
+
+  public async loadAddMemberDiscovery(): Promise<void> {
+    if (!this.snapshot?.viewer.canConfigure) return;
+    if (this.addMemberOpen) {
+      this.addMemberOpen = false;
+      return;
+    }
+    this.addMemberOpen = true;
+    this.addMemberError = null;
+    this.addMemberDiscovery = null;
+    this.addMemberDiscoveryLoading = true;
+    if (!this.adapter) return;
+    try {
+      this.addMemberDiscovery = await this.adapter.discoverEntities();
+    } catch (error) {
+      this.addMemberError = this.errorMessage(error);
+    } finally {
+      this.addMemberDiscoveryLoading = false;
+    }
+  }
+
+  public async submitAddMember(): Promise<void> {
+    if (!this.adapter || this.addMemberSaving) return;
+    if (!this.addName.trim()) {
+      this.addMemberError = 'Enter a display name.';
+      return;
+    }
+    if (!this.addTracker) {
+      this.addMemberError = 'Choose a person or device tracker entity.';
+      return;
+    }
+    if (!this.addConsent) {
+      this.addMemberError = 'Explicit participant consent is required before enrollment.';
+      return;
+    }
+    this.addMemberSaving = true;
+    this.addMemberError = null;
+    const input: AddFamilyMemberInput = {
+      name: this.addName.trim(),
+      role: this.addRole,
+      platform: this.addPlatform,
+      device_model: this.addModel.trim(),
+      tracker_entity_id: this.addTracker,
+      battery_entity_id: this.addBattery || null,
+      charging_entity_id: this.addCharging || null,
+      activity_entity_id: this.addActivity || null,
+      speed_entity_id: this.addSpeed || null,
+      sharing_enabled: this.addSharing,
+      consent_given: true,
+    };
+    try {
+      await this.adapter.addFamilyMember(input);
+      this.addMemberOpen = false;
+      this.addName = '';
+      this.addTracker = '';
+      this.addBattery = '';
+      this.addCharging = '';
+      this.addActivity = '';
+      this.addSpeed = '';
+      this.addConsent = false;
+      this.addModel = '';
+      this.showToast('Family member enrolled');
+    } catch (error) {
+      this.addMemberError = this.errorMessage(error);
+    } finally {
+      this.addMemberSaving = false;
+    }
+  }
+
+  public startEditMember(memberId: string): void {
+    const member = this.snapshot?.members.find((item) => item.id === memberId);
+    if (!member) return;
+    this.editingMemberId = memberId;
+    this.editName = member.name;
+    this.editRole = member.role;
+    this.editPlatform = member.platform;
+    this.editModel = member.deviceModel;
+    this.editTracker = member.trackerEntityId;
+    this.editBattery = member.batteryEntityId ?? '';
+    this.editCharging = member.chargingEntityId ?? '';
+    this.editActivity = member.activityEntityId ?? '';
+    this.editSpeed = member.speedEntityId ?? '';
+    this.editError = null;
+    void this.loadDiscovery();
+  }
+
+  public async saveMemberMapping(): Promise<void> {
+    if (!this.adapter || !this.editingMemberId || this.editSaving) return;
+    if (!this.editTracker) {
+      this.editError = 'A tracker entity is required.';
+      return;
+    }
+    this.editSaving = true;
+    this.editError = null;
+    const mapping: EntityMappingUpdate = {
+      name: this.editName.trim(),
+      role: this.editRole,
+      platform: this.editPlatform,
+      device_model: this.editModel.trim(),
+      tracker_entity_id: this.editTracker,
+      battery_entity_id: this.editBattery || null,
+      charging_entity_id: this.editCharging || null,
+      activity_entity_id: this.editActivity || null,
+      speed_entity_id: this.editSpeed || null,
+    };
+    try {
+      await this.adapter.updateMemberEntityMapping(this.editingMemberId, mapping);
+      this.editingMemberId = null;
+      this.showToast('Member mapping saved');
+    } catch (error) {
+      this.editError = this.errorMessage(error);
+    } finally {
+      this.editSaving = false;
+    }
+  }
+
+  private toggleMenu(): void {
+    this.dispatchEvent(
+      new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })
+    );
+  }
+
+  private header(): TemplateResult {
+    const snapshot = this.snapshot;
+    const driving = snapshot?.members.find(
+      (member) => member.sharingEnabled && member.movementState === 'driving'
+    );
+    return html`
+      <header class="h-12 md:h-14 shrink-0 px-3 md:px-5 bg-black border-b border-white/[0.08] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 min-w-0">
+          ${this.narrow
+            ? html`<button
+                type="button"
+                aria-label="Open Home Assistant sidebar"
+                class="mr-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/[0.06] hover:text-white"
+                @click=${this.toggleMenu}
+              >${icon('Menu', { size: 18 })}</button>`
+            : nothing}
+          ${brandMark()}
+          <div class="flex items-baseline gap-2.5 min-w-0">
+            <h1 class="font-display text-sm md:text-base font-bold tracking-tight text-zinc-100 whitespace-nowrap shrink-0">
+              xLab Family Locator
+            </h1>
+            ${this.demoMode
+              ? html`<span class="hidden sm:inline text-xs text-amber-400/90 whitespace-nowrap shrink-0">Demo build</span>`
+              : html`<span class="hidden xl:inline">${connectionBadge(this.connectionStatus)}</span>`}
+          </div>
+        </div>
+
+        <nav aria-label="Panel sections" class="hidden md:flex items-center gap-1 lg:gap-2 overflow-x-auto">
+          ${DESKTOP_TABS.map((tab) => {
+            const active = this.screen === tab.id;
+            return html`<button
+              type="button"
+              @click=${() => this.navigate(tab.id)}
+              aria-current=${active ? 'page' : 'false'}
+              class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${active
+                ? 'bg-white/[0.09] text-cyan-300'
+                : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'}"
+            >${tab.label}</button>`;
+          })}
+        </nav>
+
+        <div class="flex items-center gap-2 shrink-0">
+          ${driving && this.screen === 'overview'
+            ? html`<button
+                type="button"
+                @click=${() => this.openLiveDriving(driving.id)}
+                class="md:hidden inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-xs font-medium text-cyan-300 whitespace-nowrap shrink-0"
+              >${icon('Navigation', { size: 14 })}<span>Live</span></button>`
+            : nothing}
+          <button
+            type="button"
+            @click=${() => this.navigate('safety')}
+            class="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${this.screen ===
+            'safety'
+              ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+              : 'bg-[#0b0e12] border-white/10 text-zinc-200 hover:border-rose-400/40 hover:text-rose-300'}"
+          >${icon('ShieldAlert', { size: 14 })}<span>SOS</span></button>
+        </div>
+      </header>
+    `;
+  }
+
+  private screenContent(): TemplateResult {
+    switch (this.screen) {
+      case 'overview':
+        return renderOverview(this);
+      case 'live_driving':
+        return renderLiveDriving(this);
+      case 'trips':
+        return renderTrips(this);
+      case 'alerts':
+        return renderAlerts(this);
+      case 'places':
+        return renderPlaces(this);
+      case 'safety':
+        return renderSafety(this);
+      case 'settings':
+        return renderSettings(this);
+      default:
+        return renderOverview(this);
+    }
+  }
+
+  private mobileNav(): TemplateResult {
+    return html`
+      <nav aria-label="Mobile navigation" class="xlab-mobile-nav md:hidden shrink-0 bg-[#07090c]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-5 items-center">
+        ${MOBILE_NAV.map(({ id, label, iconName }) => {
+          const active = this.screen === id || (id === 'overview' && this.screen === 'live_driving');
+          return html`<button
+            type="button"
+            @click=${() => this.navigate(id)}
+            aria-current=${active ? 'page' : 'false'}
+            class="h-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${active
+              ? 'text-cyan-400'
+              : 'text-zinc-400 hover:text-zinc-200'}"
+          >${icon(iconName, { size: 19 })}<span class="leading-none">${label}</span></button>`;
+        })}
+      </nav>
+    `;
+  }
+
+  protected override render(): TemplateResult {
+    if (this.loading) {
+      return html`
+        <div class="xlab-shell flex flex-col items-center justify-center gap-3 text-zinc-400">
+          <div class="h-9 w-9 animate-spin rounded-full border-2 border-cyan-400/30 border-t-cyan-400"></div>
+          <div class="text-sm">Loading xLab Family Locator…</div>
+        </div>
+      `;
+    }
+
+    if (this.error || !this.snapshot) {
+      return html`
+        <div class="xlab-shell flex items-center justify-center p-6">
+          <div class="w-full max-w-lg space-y-4 rounded-2xl border border-white/10 bg-[#0b0e12] p-6">
+            <div class="flex items-center gap-2 text-zinc-100">
+              ${icon('ShieldAlert', { size: 20, className: 'text-rose-400' })}
+              <h2 class="font-display text-base font-semibold">Unable to load family locations</h2>
+            </div>
+            ${errorBanner(this.error ?? 'No snapshot available.')}
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                class="min-h-[40px] rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-400"
+                @click=${this.retry}
+              >Try again</button>
+              <a
+                href="/config/integrations/integration/xlab_family_locator"
+                class="min-h-[40px] rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-white/5"
+              >Open integration settings</a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (!this.snapshot.viewer.canView) {
+      return html`
+        <div class="xlab-shell flex items-center justify-center p-6">
+          <div class="w-full max-w-lg rounded-2xl border border-rose-500/30 bg-rose-950/25 p-6 text-rose-100">
+            <div class="flex items-center gap-2">
+              ${icon('Lock', { size: 20, className: 'text-rose-400' })}
+              <h2 class="font-display text-base font-semibold">Family locations are restricted</h2>
+            </div>
+            <p class="mt-2 text-sm text-rose-200/80">
+              Your Home Assistant account is authenticated but is not authorized to view family
+              location data. An administrator can enable non-admin viewer access in the integration
+              options.
+            </p>
+          </div>
+        </div>
+      `;
+    }
+
+    return html`
+      <div class="xlab-shell flex flex-col overflow-hidden">
+        ${this.header()}
+        <main class="flex-1 min-h-0 overflow-hidden bg-black">${this.screenContent()}</main>
+        ${this.mobileNav()}
+        ${this.toast
+          ? html`<div class="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4">
+              <div class="pointer-events-auto rounded-xl border px-4 py-2 text-xs font-medium shadow-2xl ${this
+                .toast.kind === 'error'
+                ? 'border-rose-400/40 bg-rose-950/95 text-rose-100'
+                : 'border-emerald-400/40 bg-emerald-950/95 text-emerald-100'}">
+                ${this.toast.message}
+              </div>
+            </div>`
+          : nothing}
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'xlab-family-locator-panel': XlabFamilyLocatorPanel;
+  }
+}

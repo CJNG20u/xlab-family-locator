@@ -1,0 +1,175 @@
+import type {
+  AddFamilyMemberInput,
+  EntityDiscovery,
+  EntityMappingUpdate,
+  FamilyLocatorAdapter,
+  FamilyLocatorSnapshot,
+  SettingsUpdate,
+} from '@/types/familyLocator';
+import type { HassConnection, HomeAssistant, WebSocketEvent } from '@/types/hass';
+
+const COMMANDS = {
+  getSnapshot: 'xlab_family_locator/get_snapshot',
+  subscribe: 'xlab_family_locator/subscribe',
+  discoverEntities: 'xlab_family_locator/discover_entities',
+  memberAdd: 'xlab_family_locator/members/add',
+  memberUpdate: 'xlab_family_locator/members/update',
+  memberRemove: 'xlab_family_locator/members/remove',
+  memberSetSharing: 'xlab_family_locator/members/set_sharing',
+  settingsUpdate: 'xlab_family_locator/settings/update',
+} as const;
+
+export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
+
+export class AdapterError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = 'unknown_error') {
+    super(message);
+    this.name = 'AdapterError';
+    this.code = code;
+  }
+}
+
+function normalizeError(error: unknown): AdapterError {
+  if (error instanceof AdapterError) return error;
+  if (typeof error === 'object' && error !== null) {
+    const record = error as Record<string, unknown>;
+    const code = typeof record.code === 'string' ? record.code : 'unknown_error';
+    const message =
+      typeof record.message === 'string'
+        ? record.message
+        : 'Home Assistant rejected the request';
+    return new AdapterError(message, code);
+  }
+  return new AdapterError(String(error));
+}
+
+/**
+ * Production adapter.
+ *
+ * Every read and write is an authenticated Home Assistant WebSocket command.
+ * Subscription updates are scoped to this connection; the integration never
+ * broadcasts GPS data through the global event bus.
+ */
+export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
+  readonly origin = 'home_assistant' as const;
+
+  private readonly connection: HassConnection;
+  private readonly statusListeners = new Set<(status: ConnectionStatus) => void>();
+  private readonly onReady = () => this.emitStatus('connected');
+  private readonly onDisconnected = () => this.emitStatus('reconnecting');
+  private readonly onReconnectError = () => this.emitStatus('offline');
+  private statusAttached = false;
+
+  constructor(private readonly hass: HomeAssistant) {
+    this.connection = hass.connection;
+  }
+
+  private async call<T>(message: Record<string, unknown>): Promise<T> {
+    try {
+      return await this.hass.callWS<T>(message);
+    } catch (error) {
+      throw normalizeError(error);
+    }
+  }
+
+  private attachStatus(): void {
+    if (this.statusAttached) return;
+    this.statusAttached = true;
+    this.connection.addEventListener('ready', this.onReady);
+    this.connection.addEventListener('disconnected', this.onDisconnected);
+    this.connection.addEventListener('reconnect-error', this.onReconnectError);
+  }
+
+  private detachStatus(): void {
+    if (!this.statusAttached) return;
+    this.statusAttached = false;
+    this.connection.removeEventListener('ready', this.onReady);
+    this.connection.removeEventListener('disconnected', this.onDisconnected);
+    this.connection.removeEventListener('reconnect-error', this.onReconnectError);
+  }
+
+  private emitStatus(status: ConnectionStatus): void {
+    for (const listener of this.statusListeners) listener(status);
+  }
+
+  subscribeStatus(listener: (status: ConnectionStatus) => void): () => void {
+    this.attachStatus();
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+      if (this.statusListeners.size === 0) this.detachStatus();
+    };
+  }
+
+  async getSnapshot(): Promise<FamilyLocatorSnapshot> {
+    return this.call<FamilyLocatorSnapshot>({ type: COMMANDS.getSnapshot });
+  }
+
+  subscribe(listener: (snapshot: FamilyLocatorSnapshot) => void): () => void {
+    let active = true;
+    let unsubscribe: (() => Promise<void>) | null = null;
+
+    void this.connection
+      .subscribeMessage<WebSocketEvent<FamilyLocatorSnapshot>>(
+        (message) => {
+          if (!active || message.type !== 'event') return;
+          listener(message.event);
+        },
+        { type: COMMANDS.subscribe }
+      )
+      .then((remove) => {
+        if (!active) {
+          void remove();
+          return;
+        }
+        unsubscribe = remove;
+        this.emitStatus('connected');
+      })
+      .catch(() => {
+        this.emitStatus('offline');
+      });
+
+    return () => {
+      active = false;
+      if (unsubscribe) void unsubscribe();
+      unsubscribe = null;
+    };
+  }
+
+  async discoverEntities(): Promise<EntityDiscovery> {
+    return this.call<EntityDiscovery>({ type: COMMANDS.discoverEntities });
+  }
+
+  async addFamilyMember(input: AddFamilyMemberInput): Promise<{ memberId: string }> {
+    return this.call<{ memberId: string }>({ type: COMMANDS.memberAdd, ...input });
+  }
+
+  async updateMemberEntityMapping(
+    memberId: string,
+    mapping: EntityMappingUpdate
+  ): Promise<void> {
+    await this.call({
+      type: COMMANDS.memberUpdate,
+      member_id: memberId,
+      ...mapping,
+    });
+  }
+
+  async updateMemberSharing(memberId: string, sharingEnabled: boolean): Promise<void> {
+    await this.call({
+      type: COMMANDS.memberSetSharing,
+      member_id: memberId,
+      sharing_enabled: sharingEnabled,
+    });
+  }
+
+  async removeFamilyMember(memberId: string): Promise<void> {
+    await this.call({ type: COMMANDS.memberRemove, member_id: memberId });
+  }
+
+  async updateSettings(patch: SettingsUpdate): Promise<void> {
+    await this.call({ type: COMMANDS.settingsUpdate, ...patch });
+  }
+}

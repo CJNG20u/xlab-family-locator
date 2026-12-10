@@ -1,0 +1,331 @@
+/**
+ * Development-only demonstration adapter.
+ *
+ * This file is imported exclusively by the standalone Vite development entry
+ * (frontend/src/dev/dev.ts). It is never referenced by the production panel
+ * entry, so production builds cannot fall back to simulated data.
+ */
+
+import type {
+  AddFamilyMemberInput,
+  EntityDiscovery,
+  EntityMappingUpdate,
+  FamilyLocatorAdapter,
+  FamilyLocatorSnapshot,
+  SettingsUpdate,
+} from '@/types/familyLocator';
+
+const now = () => new Date().toISOString();
+
+function baseSnapshot(): FamilyLocatorSnapshot {
+  return {
+    origin: 'demo',
+    generatedAtIso: now(),
+    members: [
+      {
+        id: 'demo_member_1',
+        name: 'Demo Member',
+        initials: 'DM',
+        accentColor: '#06B6D4',
+        role: 'member',
+        deviceModel: 'Demo Phone',
+        platform: 'android',
+        privacyMode: 'home_assistant_local',
+        sharingEnabled: true,
+        trackerEntityId: 'device_tracker.demo_phone',
+        batteryEntityId: 'sensor.demo_phone_battery_level',
+        chargingEntityId: 'binary_sensor.demo_phone_is_charging',
+        activityEntityId: 'sensor.demo_phone_activity',
+        speedEntityId: null,
+        deviceState: 'not_home',
+        entityStatus: 'available',
+        location: {
+          lat: 0.0004,
+          lng: 0.0006,
+          accuracyMeters: 18,
+          heading: 90,
+          altitudeMeters: 12,
+        },
+        movementState: 'driving',
+        movementSource: 'activity_sensor',
+        activityLabel: 'in_vehicle',
+        signalQuality: 'live',
+        locationLabel: 'Demo zone',
+        zoneId: null,
+        zoneName: null,
+        savedPlaceId: null,
+        savedPlaceName: null,
+        batteryPercent: 72,
+        isCharging: false,
+        speedMph: 31,
+        speedSource: 'speed_sensor',
+        distanceFromHomeMiles: 1.2,
+        etaMinutes: null,
+        etaDestination: null,
+        lastUpdatedIso: now(),
+        locationUpdatedIso: now(),
+        staleAfterMinutes: 15,
+        warnings: [],
+        sensors: {
+          tracker: { entityId: 'device_tracker.demo_phone', status: 'available', state: 'not_home', unit: null, lastUpdatedIso: now() },
+          battery: { entityId: 'sensor.demo_phone_battery_level', status: 'available', state: '72', unit: '%', lastUpdatedIso: now() },
+          charging: { entityId: 'binary_sensor.demo_phone_is_charging', status: 'available', state: 'off', unit: null, lastUpdatedIso: now() },
+          activity: { entityId: 'sensor.demo_phone_activity', status: 'available', state: 'in_vehicle', unit: null, lastUpdatedIso: now() },
+          speed: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+        },
+        consentAt: now(),
+      },
+      {
+        id: 'demo_member_2',
+        name: 'Demo Dependent',
+        initials: 'DD',
+        accentColor: '#10B981',
+        role: 'dependent',
+        deviceModel: 'Demo iPhone',
+        platform: 'ios',
+        privacyMode: 'home_assistant_local',
+        sharingEnabled: false,
+        trackerEntityId: 'device_tracker.demo_iphone',
+        batteryEntityId: 'sensor.demo_iphone_battery_level',
+        chargingEntityId: null,
+        activityEntityId: null,
+        speedEntityId: null,
+        deviceState: 'home',
+        entityStatus: 'available',
+        location: null,
+        movementState: 'unknown',
+        movementSource: 'paused',
+        activityLabel: null,
+        signalQuality: 'paused',
+        locationLabel: null,
+        zoneId: null,
+        zoneName: null,
+        savedPlaceId: null,
+        savedPlaceName: null,
+        batteryPercent: 44,
+        isCharging: null,
+        speedMph: null,
+        speedSource: null,
+        distanceFromHomeMiles: null,
+        etaMinutes: null,
+        etaDestination: null,
+        lastUpdatedIso: now(),
+        locationUpdatedIso: null,
+        staleAfterMinutes: 15,
+        warnings: [],
+        sensors: {
+          tracker: { entityId: 'device_tracker.demo_iphone', status: 'available', state: 'home', unit: null, lastUpdatedIso: now() },
+          battery: { entityId: 'sensor.demo_iphone_battery_level', status: 'available', state: '44', unit: '%', lastUpdatedIso: now() },
+          charging: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+          activity: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+          speed: { entityId: null, status: 'not_mapped', state: null, unit: null, lastUpdatedIso: null },
+        },
+        consentAt: now(),
+      },
+    ],
+    trips: [],
+    alerts: [],
+    places: [
+      {
+        id: 'zone.home',
+        name: 'Demo Home',
+        category: 'home',
+        address: '',
+        lat: 0,
+        lng: 0,
+        radiusMeters: 150,
+        haZoneEntityId: 'zone.home',
+        readOnly: true,
+      },
+    ],
+    safety: {
+      sosEnabled: false,
+      crashDetectionExperimental: false,
+      crashDetectionSupported: false,
+      crashCountdownSeconds: 0,
+      emergencyContacts: [],
+      incidents: [],
+    },
+    settings: {
+      unitSystem: 'metric',
+      mapSource: 'amoled',
+      mapTileUrl: '',
+      mapAttribution: '',
+      showTrafficVectors: false,
+      showPlaceGeofences: true,
+      showAccuracy: true,
+      historyRetentionDays: 0,
+      notifications: {
+        pushEnabled: false,
+        criticalSosBypassMute: false,
+        quietHoursEnabled: false,
+        quietHoursStart: '00:00',
+        quietHoursEnd: '00:00',
+      },
+      haConnectionStatus: 'demo_mode',
+      respectHaTheme: false,
+      staleAfterMinutes: 15,
+      allowNonAdminViewers: false,
+    },
+    capabilities: {
+      liveLocations: true,
+      battery: true,
+      activity: true,
+      speed: true,
+      zonesReadOnly: true,
+      memberManagement: true,
+      sharingControls: true,
+      tripHistory: false,
+      savedPlaces: false,
+      alerts: false,
+      safety: false,
+      crashDetection: false,
+      routing: false,
+      geocoding: false,
+      notifications: false,
+      history: false,
+    },
+    viewer: { isAdmin: true, canConfigure: true, canView: true },
+    integration: { domain: 'xlab_family_locator', version: '0.1.0-dev', staleAfterMinutes: 15, recorderHistory: false },
+  };
+}
+
+export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
+  readonly origin = 'demo' as const;
+  private snapshot = baseSnapshot();
+  private listeners = new Set<(snapshot: FamilyLocatorSnapshot) => void>();
+  private timer: number | null = null;
+  private step = 0;
+
+  private emit(): void {
+    this.snapshot.generatedAtIso = now();
+    for (const listener of this.listeners) listener(structuredClone(this.snapshot));
+  }
+
+  private start(): void {
+    if (this.timer !== null) return;
+    this.timer = window.setInterval(() => {
+      this.step += 1;
+      const member = this.snapshot.members[0];
+      if (member?.location && member.sharingEnabled) {
+        member.location.lat = Number((member.location.lat + 0.00012).toFixed(6));
+        member.location.lng = Number((member.location.lng + 0.00008).toFixed(6));
+        member.lastUpdatedIso = now();
+        member.locationUpdatedIso = now();
+      }
+      this.emit();
+    }, 4000);
+  }
+
+  async getSnapshot(): Promise<FamilyLocatorSnapshot> {
+    this.start();
+    return structuredClone(this.snapshot);
+  }
+
+  subscribe(listener: (snapshot: FamilyLocatorSnapshot) => void): () => void {
+    this.start();
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0 && this.timer !== null) {
+        window.clearInterval(this.timer);
+        this.timer = null;
+      }
+    };
+  }
+
+  subscribeStatus(listener: (status: 'connected' | 'reconnecting' | 'offline') => void): () => void {
+    listener('connected');
+    return () => undefined;
+  }
+
+  async discoverEntities(): Promise<EntityDiscovery> {
+    const entity = (entityId: string, name: string, domain: string, hasLocation = false) => ({
+      entityId,
+      name,
+      domain,
+      state: 'demo',
+      status: 'available' as const,
+      deviceClass: null,
+      unit: null,
+      icon: null,
+      lastUpdatedIso: now(),
+      deviceModel: 'Demo Phone',
+      manufacturer: 'Demo',
+      platform: 'mobile_app',
+      mappedMemberId: null,
+      mappedMemberName: null,
+      hasLocation,
+    });
+    return {
+      persons: [entity('person.demo_member', 'Demo Member', 'person', true)],
+      deviceTrackers: [entity('device_tracker.demo_phone', 'Demo Phone', 'device_tracker', true)],
+      batteries: [entity('sensor.demo_phone_battery_level', 'Demo Phone Battery', 'sensor')],
+      charging: [entity('binary_sensor.demo_phone_is_charging', 'Demo Phone Is Charging', 'binary_sensor')],
+      activity: [entity('sensor.demo_phone_activity', 'Demo Phone Activity', 'sensor')],
+      speed: [],
+      generatedAtIso: now(),
+    };
+  }
+
+  async addFamilyMember(input: AddFamilyMemberInput): Promise<{ memberId: string }> {
+    const id = `demo_${Date.now()}`;
+    this.snapshot.members.push({
+      ...this.snapshot.members[0]!,
+      id,
+      name: input.name,
+      initials: input.name.slice(0, 2).toUpperCase(),
+      trackerEntityId: input.tracker_entity_id,
+      batteryEntityId: input.battery_entity_id ?? null,
+      chargingEntityId: input.charging_entity_id ?? null,
+      activityEntityId: input.activity_entity_id ?? null,
+      speedEntityId: input.speed_entity_id ?? null,
+      role: input.role,
+      platform: input.platform,
+      deviceModel: input.device_model,
+      location: { lat: 0.001, lng: 0.001, accuracyMeters: 20 },
+      lastUpdatedIso: now(),
+      consentAt: now(),
+    });
+    this.emit();
+    return { memberId: id };
+  }
+
+  async updateMemberEntityMapping(memberId: string, mapping: EntityMappingUpdate): Promise<void> {
+    const member = this.snapshot.members.find((item) => item.id === memberId);
+    if (!member) throw new Error('Member not found');
+    member.trackerEntityId = mapping.tracker_entity_id;
+    member.batteryEntityId = mapping.battery_entity_id ?? null;
+    member.chargingEntityId = mapping.charging_entity_id ?? null;
+    member.activityEntityId = mapping.activity_entity_id ?? null;
+    member.speedEntityId = mapping.speed_entity_id ?? null;
+    if (mapping.name) member.name = mapping.name;
+    if (mapping.device_model !== undefined) member.deviceModel = mapping.device_model;
+    this.emit();
+  }
+
+  async updateMemberSharing(memberId: string, sharingEnabled: boolean): Promise<void> {
+    const member = this.snapshot.members.find((item) => item.id === memberId);
+    if (!member) throw new Error('Member not found');
+    member.sharingEnabled = sharingEnabled;
+    member.signalQuality = sharingEnabled ? 'live' : 'paused';
+    if (!sharingEnabled) member.location = null;
+    this.emit();
+  }
+
+  async removeFamilyMember(memberId: string): Promise<void> {
+    this.snapshot.members = this.snapshot.members.filter((item) => item.id !== memberId);
+    this.emit();
+  }
+
+  async updateSettings(patch: SettingsUpdate): Promise<void> {
+    if (patch.unit_system) this.snapshot.settings.unitSystem = patch.unit_system;
+    if (patch.show_place_geofences !== undefined) {
+      this.snapshot.settings.showPlaceGeofences = patch.show_place_geofences;
+    }
+    if (patch.show_accuracy !== undefined) {
+      this.snapshot.settings.showAccuracy = patch.show_accuracy;
+    }
+    this.emit();
+  }
+}

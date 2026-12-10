@@ -1,0 +1,169 @@
+"""Graphical configuration and options flows for xLab Family Locator."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
+from homeassistant.core import callback
+from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_ALLOW_NON_ADMIN_VIEWERS,
+    CONF_MAP_ATTRIBUTION,
+    CONF_MAP_SOURCE,
+    CONF_MAP_TILE_URL,
+    CONF_STALE_AFTER_MINUTES,
+    DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
+    DEFAULT_MAP_ATTRIBUTION,
+    DEFAULT_MAP_SOURCE,
+    DEFAULT_MAP_TILE_URL,
+    DEFAULT_OPTIONS,
+    DEFAULT_STALE_AFTER_MINUTES,
+    DOMAIN,
+    MAP_SOURCES,
+    MAX_STALE_AFTER_MINUTES,
+    MIN_STALE_AFTER_MINUTES,
+    NAME,
+)
+
+
+def _options_schema(options: dict[str, Any]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Optional(
+                CONF_STALE_AFTER_MINUTES,
+                default=options.get(CONF_STALE_AFTER_MINUTES, DEFAULT_STALE_AFTER_MINUTES),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=MIN_STALE_AFTER_MINUTES,
+                    max=MAX_STALE_AFTER_MINUTES,
+                    step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                    unit_of_measurement="min",
+                )
+            ),
+            vol.Optional(
+                CONF_ALLOW_NON_ADMIN_VIEWERS,
+                default=options.get(CONF_ALLOW_NON_ADMIN_VIEWERS, DEFAULT_ALLOW_NON_ADMIN_VIEWERS),
+            ): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_MAP_SOURCE,
+                default=options.get(CONF_MAP_SOURCE, DEFAULT_MAP_SOURCE),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(
+                            value="amoled",
+                            label="AMOLED · no external basemap",
+                        ),
+                        selector.SelectOptionDict(
+                            value="carto_dark",
+                            label="CARTO dark raster · optional external tiles",
+                        ),
+                        selector.SelectOptionDict(
+                            value="local_tiles",
+                            label="Self-hosted / local raster tiles",
+                        ),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
+                CONF_MAP_TILE_URL,
+                default=options.get(CONF_MAP_TILE_URL, DEFAULT_MAP_TILE_URL),
+            ): selector.TextSelector(
+                selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.URL,
+                )
+            ),
+            vol.Optional(
+                CONF_MAP_ATTRIBUTION,
+                default=options.get(CONF_MAP_ATTRIBUTION, DEFAULT_MAP_ATTRIBUTION),
+            ): selector.TextSelector(),
+        }
+    )
+
+
+class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle the initial graphical setup."""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Create the single integration entry."""
+        if self._async_current_entries():
+            return self.async_abort(reason="already_configured")
+
+        if user_input is not None:
+            await self.async_set_unique_id(DOMAIN)
+            self._abort_if_unique_id_configured()
+            options = {
+                **DEFAULT_OPTIONS,
+                CONF_STALE_AFTER_MINUTES: user_input.get(
+                    CONF_STALE_AFTER_MINUTES, DEFAULT_STALE_AFTER_MINUTES
+                ),
+                CONF_ALLOW_NON_ADMIN_VIEWERS: user_input.get(
+                    CONF_ALLOW_NON_ADMIN_VIEWERS, DEFAULT_ALLOW_NON_ADMIN_VIEWERS
+                ),
+            }
+            return self.async_create_entry(title=NAME, data={}, options=options)
+
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_STALE_AFTER_MINUTES,
+                    default=DEFAULT_STALE_AFTER_MINUTES,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=MIN_STALE_AFTER_MINUTES,
+                        max=MAX_STALE_AFTER_MINUTES,
+                        step=1,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="min",
+                    )
+                ),
+                vol.Optional(
+                    CONF_ALLOW_NON_ADMIN_VIEWERS,
+                    default=DEFAULT_ALLOW_NON_ADMIN_VIEWERS,
+                ): selector.BooleanSelector(),
+            }
+        )
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Return the options flow."""
+        return XLabFamilyLocatorOptionsFlow()
+
+
+class XLabFamilyLocatorOptionsFlow(OptionsFlow):
+    """Edit privacy, freshness and map source options."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Manage integration options."""
+        if user_input is not None:
+            if user_input.get(CONF_MAP_SOURCE) not in MAP_SOURCES:
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_options_schema({**self.config_entry.options, **user_input}),
+                    errors={CONF_MAP_SOURCE: "invalid_map_source"},
+                )
+            if (
+                user_input.get(CONF_MAP_SOURCE) == "local_tiles"
+                and not str(user_input.get(CONF_MAP_TILE_URL, "")).strip()
+            ):
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_options_schema({**self.config_entry.options, **user_input}),
+                    errors={CONF_MAP_TILE_URL: "tile_url_required"},
+                )
+            return self.async_create_entry(title="", data=user_input)
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=_options_schema(dict(self.config_entry.options)),
+        )

@@ -1,0 +1,128 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('maplibre-gl', () => {
+  class FakeMap {
+    constructor(_options: Record<string, unknown>) {}
+    addControl(): void {}
+    on(): void {}
+    once(): void {}
+    resize(): void {}
+    remove(): void {}
+    getSource(): undefined {
+      return undefined;
+    }
+    addSource(): void {}
+    addLayer(): void {}
+    getLayer(): undefined {
+      return undefined;
+    }
+    flyTo(): void {}
+    easeTo(): void {}
+    fitBounds(): void {}
+    getZoom(): number {
+      return 12;
+    }
+  }
+  class FakeMarker {
+    constructor(_options: { element: HTMLElement }) {}
+    setLngLat(): this {
+      return this;
+    }
+    addTo(): this {
+      return this;
+    }
+    remove(): void {}
+  }
+  return {
+    Map: FakeMap,
+    Marker: FakeMarker,
+    LngLatBounds: class {
+      extend(): void {}
+    },
+    NavigationControl: class {},
+    setWorkerUrl: vi.fn(),
+  };
+});
+
+import { MockFamilyLocatorAdapter } from '@/dev/mockAdapter';
+import { XlabFamilyLocatorPanel } from '@/panel';
+
+function text(panel: XlabFamilyLocatorPanel): string {
+  return panel.shadowRoot?.textContent ?? '';
+}
+
+describe('xlab-family-locator-panel', () => {
+  let panel: XlabFamilyLocatorPanel | null = null;
+
+  afterEach(() => {
+    panel?.remove();
+    panel = null;
+    document.body.innerHTML = '';
+  });
+
+  async function mount(): Promise<XlabFamilyLocatorPanel> {
+    const element = new XlabFamilyLocatorPanel();
+    element.adapter = new MockFamilyLocatorAdapter();
+    document.body.append(element);
+    await vi.waitFor(() => expect(element.snapshot).not.toBeNull());
+    await element.updateComplete;
+    return element;
+  }
+
+  it('renders the preserved desktop and mobile navigation', async () => {
+    panel = await mount();
+    const root = panel.shadowRoot!;
+    expect(root.querySelectorAll('header nav button')).toHaveLength(7);
+    expect(root.querySelectorAll('nav[aria-label="Mobile navigation"] button')).toHaveLength(5);
+    expect(root.querySelector('nav[aria-label="Mobile navigation"]')?.className).toContain(
+      'xlab-mobile-nav'
+    );
+    expect(text(panel)).toContain('Family Overview');
+    expect(text(panel)).toContain('xLab Family Locator');
+  });
+
+  it('shows the Home Assistant sidebar button in narrow mode', async () => {
+    panel = await mount();
+    panel.narrow = true;
+    await panel.updateComplete;
+    expect(
+      panel.shadowRoot!.querySelector('button[aria-label="Open Home Assistant sidebar"]')
+    ).not.toBeNull();
+  });
+
+  it('marks unfinished screens as planned instead of simulating features', async () => {
+    panel = await mount();
+    panel.navigate('trips');
+    await panel.updateComplete;
+    expect(text(panel)).toContain('Planned for v0.2.0');
+    expect(text(panel)).toContain('No trips recorded');
+
+    panel.navigate('alerts');
+    await panel.updateComplete;
+    expect(text(panel)).toContain('Planned for v0.3.0');
+    expect(text(panel)).toContain('No smart alerts configured');
+
+    panel.navigate('safety');
+    await panel.updateComplete;
+    expect(text(panel)).toContain('Planned for v0.4.0');
+    expect(text(panel)).toContain('not supported');
+
+    panel.navigate('places');
+    await panel.updateComplete;
+    expect(text(panel)).toContain('Real Home Assistant');
+  });
+
+  it('states privacy limits without claiming end-to-end encryption', async () => {
+    panel = await mount();
+    panel.navigate('settings');
+    await panel.updateComplete;
+    const content = text(panel).toLowerCase();
+    expect(content).toContain('privacy & security boundaries');
+    expect(content).toContain('not end-to-end encrypted');
+    expect(content).toContain('does not disable the companion app');
+    expect(content).toContain('home assistant administrators can read');
+    expect(content).not.toContain('e2ee');
+    expect(content).toContain('sharing on');
+    expect(content).toContain('map sensors');
+  });
+});

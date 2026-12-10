@@ -1,0 +1,183 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/jetbrains-mono";
+
+@source "../**/*.ts";
+
+@theme {
+  --font-sans: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:host {
+  --xlab-bg: #000000;
+  --xlab-surface: #0b0e12;
+  --xlab-surface-elevated: #12161c;
+  --xlab-border: rgba(255, 255, 255, 0.08);
+  --xlab-border-strong: rgba(255, 255, 255, 0.14);
+  --xlab-text: #f4f6f8;
+  --xlab-text-muted: #94a3b8;
+  --xlab-emerald: #10b981;
+  --xlab-cyan: #06b6d4;
+  --xlab-amber: #f59e0b;
+  --xlab-red: #ef4444;
+  --ha-panel-bg: var(--primary-background-color, #000000);
+  --ha-card-bg: var(--card-background-color, #0b0e12);
+  --ha-text-primary: var(--primary-text-color, #f4f6f8);
+  --ha-text-secondary: var(--secondary-text-color, #94a3b8);
+  display: block;
+  height: 100%;
+  min-height: 0;
+  background: var(--xlab-bg);
+  color: var(--xlab-text);
+  font-family: var(--font-sans);
+  letter-spacing: 0.005em;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono,
+.tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.xlab-shell {
+  height: 100%;
+  min-height: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: #000;
+  color: #f4f6f8;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xlab-viewport {
+  height: calc(100dvh - var(--header-height, 0px));
+  min-height: 0;
+}
+
+@supports not (height: 100dvh) {
+  .xlab-viewport {
+    height: calc(100vh - var(--header-height, 0px));
+  }
+}
+
+.xlab-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.xlab-mobile-nav {
+  height: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.xlab-map-attribution a {
+  color: rgba(34, 211, 238, 0.85) !important;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.maplibregl-ctrl-group {
+  background: rgba(11, 14, 18, 0.9) !important;
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65) !important;
+  overflow: hidden;
+}
+
+.maplibregl-ctrl-group button {
+  background: transparent !important;
+  color: #e2e8f0 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  width: 36px !important;
+  height: 36px !important;
+}
+
+.maplibregl-ctrl-group button:last-child {
+  border-bottom: none !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+.maplibregl-ctrl-icon {
+  filter: invert(1) brightness(0.92);
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(0, 0, 0, 0.65) !important;
+  color: rgba(148, 163, 184, 0.8) !important;
+  font-size: 10px !important;
+  border-radius: 6px !important;
+  padding: 2px 6px !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: rgba(34, 211, 238, 0.85) !important;
+}
+
+.maplibregl-popup-content {
+  background: #0b0e12 !important;
+  color: #f4f6f8 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7) !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: #0b0e12 !important;
+  border-bottom-color: #0b0e12 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
