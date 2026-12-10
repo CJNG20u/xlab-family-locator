@@ -54,10 +54,15 @@ class AlertManager:
         self.store = store
         self._member_provider: Callable[[], list[MemberConfig]] | None = None
         self._started_at = datetime.now(UTC)
+        self._inflight_rules: set[str] = set()
+        self._trip_provider: Callable[[], list[Any]] | None = None
 
     def bind_member_provider(self, provider: Callable[[], list[MemberConfig]]) -> None:
         """Bind a live member lookup for pre-delivery authorization checks."""
         self._member_provider = provider
+
+    def bind_trip_provider(self, provider: Callable[[], list[Any]]) -> None:
+        self._trip_provider = provider
 
     def _live_members(self, fallback: list[MemberConfig]) -> list[MemberConfig]:
         return self._member_provider() if self._member_provider is not None else fallback
@@ -150,6 +155,8 @@ class AlertManager:
                     "candidate_since": None,
                     "candidate_samples": 0,
                     "last_seen": now.isoformat(),
+                    "last_fix_iso": payload.get("locationUpdatedIso"),
+                    "last_changed_at": now.isoformat(),
                 }
             zone["memberships"] = memberships
             zone.pop("confirmed_place_id", None)
@@ -308,6 +315,8 @@ class AlertManager:
         await self._evaluate_geofence(member, payload, members, places, options, now)
         await self._evaluate_health(member, payload, members, places, options, now)
         await self._evaluate_battery(member, payload, members, places, options, now)
+        await self._evaluate_speed(member, payload, members, places, options, now)
+        await self._evaluate_extended_stay(member, payload, members, places, options, now)
         await self._evaluate_scheduled(member, payload, members, places, options, now)
 
     async def _evaluate_geofence(
@@ -355,7 +364,12 @@ class AlertManager:
         if location is None or quality != "live":
             self._clear_geofence_candidates(memberships)
             return
-        accuracy = float(location.get("accuracyMeters") or 0)
+        raw_accuracy = location.get("accuracyMeters")
+        if raw_accuracy is None:
+            # Missing accuracy is not evidence of a precise boundary crossing.
+            self._clear_geofence_candidates(memberships)
+            return
+        accuracy = float(raw_accuracy)
         max_accuracy = float(
             options.get(CONF_ALERT_MAX_ACCURACY_METERS, DEFAULT_ALERT_MAX_ACCURACY_METERS)
         )
@@ -364,8 +378,11 @@ class AlertManager:
             return
 
         last_iso = payload.get("locationUpdatedIso")
+        if not last_iso:
+            self._clear_geofence_candidates(memberships)
+            return
         previous_iso = runtime.get("last_location_iso")
-        if last_iso and previous_iso:
+        if previous_iso:
             try:
                 if datetime.fromisoformat(last_iso) < datetime.fromisoformat(previous_iso):
                     return
@@ -400,6 +417,8 @@ class AlertManager:
                     "candidate_since": None,
                     "candidate_samples": 0,
                     "last_seen": now.isoformat(),
+                    "last_fix_iso": None,
+                    "last_changed_at": now.isoformat(),
                 },
             )
             inside = bool(membership.get("inside"))
@@ -408,14 +427,17 @@ class AlertManager:
                 membership["candidate"] = None
                 membership["candidate_since"] = None
                 membership["candidate_samples"] = 0
+                membership["last_fix_iso"] = last_iso
                 membership["last_seen"] = now.isoformat()
                 continue
 
             desired = inside_now
+            same_fix = membership.get("last_fix_iso") == last_iso
             if membership.get("candidate") != desired:
                 membership["candidate"] = desired
                 membership["candidate_since"] = now.isoformat()
                 membership["candidate_samples"] = 1
+                membership["last_fix_iso"] = last_iso
                 membership["last_seen"] = now.isoformat()
                 continue
 
@@ -426,9 +448,12 @@ class AlertManager:
             if (now - last_seen).total_seconds() > max_candidate_gap:
                 membership["candidate_since"] = now.isoformat()
                 membership["candidate_samples"] = 1
+                membership["last_fix_iso"] = last_iso
                 membership["last_seen"] = now.isoformat()
                 continue
-            membership["candidate_samples"] = int(membership.get("candidate_samples") or 0) + 1
+            if not same_fix:
+                membership["candidate_samples"] = int(membership.get("candidate_samples") or 0) + 1
+                membership["last_fix_iso"] = last_iso
             membership["last_seen"] = now.isoformat()
             try:
                 candidate_since = datetime.fromisoformat(str(membership["candidate_since"]))
@@ -445,6 +470,7 @@ class AlertManager:
             membership["candidate"] = None
             membership["candidate_since"] = None
             membership["candidate_samples"] = 0
+            membership["last_changed_at"] = now.isoformat()
             self.store.async_delay_save()
             if desired:
                 await self._fire_place_rules(
@@ -462,6 +488,7 @@ class AlertManager:
                 membership["candidate"] = None
                 membership["candidate_since"] = None
                 membership["candidate_samples"] = 0
+                membership["last_fix_iso"] = None
 
     async def _fire_place_rules(
         self,
@@ -588,16 +615,102 @@ class AlertManager:
         battery = payload.get("batteryPercent")
         charging = payload.get("isCharging")
         for rule in self.store.alerts:
-            if rule.alert_type != "low_battery" or rule.member_id != member.id:
+            if rule.member_id != member.id:
                 continue
             threshold = rule.battery_threshold or 15
             state = self.store.runtime_for_alert(rule.id)
-            if battery is None:
+            if rule.alert_type == "low_battery":
+                if battery is None:
+                    continue
+                if charging is True or battery > threshold + BATTERY_RECOVERY_MARGIN:
+                    state["battery_active"] = False
+                    continue
+                if battery <= threshold and not state.get("battery_active"):
+                    result = await self._fire_rule(
+                        rule,
+                        member,
+                        members,
+                        places,
+                        options,
+                        now,
+                        message_override=(
+                            f"{self._first_name(member)}'s phone battery is below {threshold}%."
+                        ),
+                    )
+                    if result != "skipped":
+                        state["battery_active"] = True
                 continue
-            if charging is True or battery > threshold + BATTERY_RECOVERY_MARGIN:
-                state["battery_active"] = False
+            if rule.alert_type == "battery_recovered":
+                if battery is None:
+                    continue
+                if battery <= threshold:
+                    state["battery_recovered_armed"] = True
+                elif (
+                    charging is True or battery > threshold + BATTERY_RECOVERY_MARGIN
+                ) and state.get("battery_recovered_armed"):
+                    state["battery_recovered_armed"] = False
+                    await self._fire_rule(
+                        rule,
+                        member,
+                        members,
+                        places,
+                        options,
+                        now,
+                        message_override=(
+                            f"{self._first_name(member)}'s phone battery has recovered above {threshold}%."
+                        ),
+                    )
                 continue
-            if battery <= threshold and not state.get("battery_active"):
+            if rule.alert_type in ("charging_started", "charging_stopped"):
+                if charging is None:
+                    continue
+                previous = state.get("last_charging")
+                state["last_charging"] = charging
+                if previous is None:
+                    continue
+                started = charging is True and previous is False
+                stopped = charging is False and previous is True
+                if (rule.alert_type == "charging_started" and started) or (
+                    rule.alert_type == "charging_stopped" and stopped
+                ):
+                    await self._fire_rule(
+                        rule,
+                        member,
+                        members,
+                        places,
+                        options,
+                        now,
+                        message_override=(
+                            f"{self._first_name(member)}'s phone "
+                            + ("started charging." if started else "stopped charging.")
+                        ),
+                    )
+
+    async def _evaluate_speed(
+        self,
+        member: MemberConfig,
+        payload: dict[str, Any],
+        members: list[MemberConfig],
+        places: list[dict[str, Any]],
+        options: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        speed = payload.get("speedMph")
+        source = payload.get("speedSource")
+        for rule in self.store.alerts:
+            if rule.alert_type != "speed_threshold" or rule.member_id != member.id:
+                continue
+            threshold = float(rule.speed_threshold_mph or 25)
+            state = self.store.runtime_for_alert(rule.id)
+            if (
+                speed is None
+                or source is None
+                or payload.get("signalQuality") != "live"
+                or speed < threshold
+            ):
+                state["speed_active"] = False
+                continue
+            if not state.get("speed_active"):
                 result = await self._fire_rule(
                     rule,
                     member,
@@ -606,11 +719,106 @@ class AlertManager:
                     options,
                     now,
                     message_override=(
-                        f"{self._first_name(member)}'s phone battery is below {threshold}%."
+                        f"{self._first_name(member)} exceeded {threshold:.0f} mph "
+                        f"(reported {speed:.0f} mph; evidence may be approximate)."
                     ),
                 )
                 if result != "skipped":
-                    state["battery_active"] = True
+                    state["speed_active"] = True
+
+    async def _evaluate_extended_stay(
+        self,
+        member: MemberConfig,
+        payload: dict[str, Any],
+        members: list[MemberConfig],
+        places: list[dict[str, Any]],
+        options: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        memberships = self.store.runtime_for_member(member.id).get("memberships", {})
+        for rule in self.store.alerts:
+            if rule.alert_type != "extended_stay" or rule.member_id != member.id:
+                continue
+            state = self.store.runtime_for_alert(rule.id)
+            membership = memberships.get(rule.place_id, {}) if isinstance(memberships, dict) else {}
+            if not isinstance(membership, dict) or not membership.get("inside"):
+                state["stay_active"] = False
+                continue
+            try:
+                since = datetime.fromisoformat(str(membership.get("last_changed_at")))
+            except (TypeError, ValueError):
+                continue
+            if (now - since).total_seconds() / 60 >= (rule.stay_minutes or 60) and not state.get(
+                "stay_active"
+            ):
+                place = self._find_place(places, rule.place_id)
+                place_name = place["name"] if place else "a saved place"
+                result = await self._fire_rule(
+                    rule,
+                    member,
+                    members,
+                    places,
+                    options,
+                    now,
+                    message_override=(
+                        f"{self._first_name(member)} has been at {place_name} for "
+                        f"{rule.stay_minutes or 60} minutes."
+                    ),
+                )
+                if result != "skipped":
+                    state["stay_active"] = True
+
+    async def _evaluate_trip_rules(
+        self,
+        member: MemberConfig,
+        members: list[MemberConfig],
+        places: list[dict[str, Any]],
+        options: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        if self._trip_provider is None:
+            return
+        trips = [
+            trip for trip in self._trip_provider() if getattr(trip, "member_id", None) == member.id
+        ]
+        runtime = self.store.runtime_for_member(member.id)
+        known = set(runtime.get("known_trip_ids") or [])
+        first_run = not runtime.get("trip_ids_initialized")
+        runtime["trip_ids_initialized"] = True
+        if first_run:
+            runtime["known_trip_ids"] = [trip.id for trip in trips]
+            return
+        for trip in trips:
+            if trip.id in known:
+                continue
+            for rule in self.store.alerts:
+                if rule.member_id != member.id:
+                    continue
+                if rule.alert_type == "trip_started" and trip.status == "active":
+                    await self._fire_rule(
+                        rule,
+                        member,
+                        members,
+                        places,
+                        options,
+                        now,
+                        message_override=(f"{self._first_name(member)} started a trip."),
+                    )
+                elif rule.alert_type == "trip_completed" and trip.status == "completed":
+                    await self._fire_rule(
+                        rule,
+                        member,
+                        members,
+                        places,
+                        options,
+                        now,
+                        message_override=(
+                            f"{self._first_name(member)} completed a trip "
+                            f"({trip.duration_minutes:.0f} min)."
+                        ),
+                    )
+            known.add(trip.id)
+        runtime["known_trip_ids"] = sorted(known)
 
     async def _evaluate_scheduled(
         self,
@@ -657,7 +865,20 @@ class AlertManager:
                 )
             )
             display_place = place_name if include_place else "a saved place"
-            incoming = payload.get("zoneId") == rule.place_id
+            memberships = self.store.runtime_for_member(member.id).get("memberships", {})
+            membership = memberships.get(rule.place_id, {}) if isinstance(memberships, dict) else {}
+            incoming = bool(
+                membership.get("inside", False) if isinstance(membership, dict) else False
+            )
+            evidence_time: datetime | None = None
+            if isinstance(membership, dict) and membership.get("last_changed_at"):
+                try:
+                    evidence_time = datetime.fromisoformat(str(membership["last_changed_at"]))
+                except ValueError:
+                    evidence_time = None
+            evidence_at_deadline = (
+                evidence_time is not None and dt_util.as_local(evidence_time) <= scheduled
+            )
             if restarted_after_schedule:
                 message = (
                     f"{self._first_name(member)}'s arrival or departure at "
@@ -671,6 +892,12 @@ class AlertManager:
                 message = (
                     f"{self._first_name(member)}'s location is unavailable, so "
                     f"{action} {display_place} by {self._clock(scheduled)} could not be confirmed."
+                )
+            elif not evidence_at_deadline:
+                message = (
+                    f"{self._first_name(member)}'s location evidence at "
+                    f"{self._clock(scheduled)} was insufficient to confirm arrival or "
+                    f"departure at {display_place}."
                 )
             elif rule.alert_type == "scheduled_arrival":
                 if incoming:
@@ -704,6 +931,38 @@ class AlertManager:
                 state["last_schedule_key"] = key
 
     async def _fire_rule(
+        self,
+        rule: AlertRule,
+        member: MemberConfig,
+        members: list[MemberConfig],
+        places: list[dict[str, Any]],
+        options: dict[str, Any],
+        now: datetime,
+        *,
+        message_override: str | None = None,
+        bypass_cooldown: bool = False,
+    ) -> str:
+        current_rule = self.store.get_alert(rule.id)
+        if current_rule is None or current_rule.paused:
+            return "skipped"
+        if current_rule.id in self._inflight_rules:
+            return "skipped"
+        self._inflight_rules.add(current_rule.id)
+        try:
+            return await self._fire_rule_impl(
+                current_rule,
+                member,
+                members,
+                places,
+                options,
+                now,
+                message_override=message_override,
+                bypass_cooldown=bypass_cooldown,
+            )
+        finally:
+            self._inflight_rules.discard(current_rule.id)
+
+    async def _fire_rule_impl(
         self,
         rule: AlertRule,
         member: MemberConfig,
@@ -785,16 +1044,17 @@ class AlertManager:
         if result not in ALERT_HISTORY_RESULT_VALUES:
             result = "failed"
 
+        final_rule = self.store.get_alert(rule.id) or rule
         event = AlertEvent.create(
-            alert=rule,
+            alert=final_rule,
             result=result,
             place_name=place_name,
             failure_reason=("; ".join(failures)[:240] if failures else None),
             notification_result=result,
         )
         self.store.add_history(event)
-        rule.last_triggered_at = now.isoformat()
-        rule.updated_at = now.isoformat()
+        final_rule.last_triggered_at = now.isoformat()
+        final_rule.updated_at = now.isoformat()
         self.store.async_delay_save()
         return result
 

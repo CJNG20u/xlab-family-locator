@@ -113,9 +113,9 @@ describe('xlab-family-locator-panel', () => {
     expect(text(panel)).toContain('Alert rules');
 
     panel.navigate('safety');
-    await panel.updateComplete;
-    expect(text(panel)).toContain('Planned for v0.4.0');
-    expect(text(panel)).toContain('not supported');
+    await vi.waitFor(() => expect(text(panel)).toContain('Safety Center'));
+    expect(text(panel)).toContain('not a certified emergency response system');
+    expect(text(panel)).toContain('Enable Safety Center');
 
     panel.navigate('places');
     await panel.updateComplete;

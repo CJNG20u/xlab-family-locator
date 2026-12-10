@@ -46,8 +46,11 @@ from .const import (
 )
 from .history import recorder_is_available
 from .models import MemberConfig, MemberValidationError, validate_settings_patch
+from .routing import RoutingManager, RoutingUnavailable
+from .safety_manager import SafetyManager
 from .state import build_snapshot, member_payload
 from .store import FamilyLocatorStore
+from .trip_export import export_csv, export_gpx
 from .trip_manager import TripManager
 from .trip_store import TripStore
 from .trips import TripSample, TripSettings
@@ -76,6 +79,7 @@ class FamilyLocatorData:
         self.store = store
         self._listeners: set[Callable[[], None]] = set()
         self._unsub_state: Callable[[], None] | None = None
+        self._unsub_safety_action: Callable[[], None] | None = None
         self._unsub_tick: Callable[[], None] | None = None
         self._cancel_debounce: Callable[[], None] | None = None
         self._stopped = False
@@ -86,6 +90,10 @@ class FamilyLocatorData:
         self._alert_store = AlertStore(hass, entry.entry_id)
         self.alert_manager = AlertManager(hass, self._alert_store)
         self.alert_manager.bind_member_provider(lambda: self.store.members)
+        self.alert_manager.bind_trip_provider(lambda: self.trip_manager.store.trips)
+        self.safety_manager = SafetyManager(hass, self._alert_store)
+        self.safety_manager.bind_member_provider(lambda: self.store.members)
+        self.routing_manager = RoutingManager(hass)
         self._alert_eval_cancel: Callable[[], None] | None = None
         self._alert_eval_task: Any = None
         self._recover_task: Any = None
@@ -115,6 +123,12 @@ class FamilyLocatorData:
         await self.store.async_load()
         await self.trip_manager.async_load(self.trip_settings)
         await self.alert_manager.async_start(self.store.members, self.options)
+        await self.safety_manager.async_purge(
+            int(self.options.get("alert_history_retention_days", 90))
+        )
+        self._unsub_safety_action = self.hass.bus.async_listen(
+            "mobile_app_notification_action", self._handle_safety_action
+        )
         self._refresh_tracked_entities()
         self._unsub_state = self.hass.bus.async_listen(
             EVENT_STATE_CHANGED, self._handle_state_changed
@@ -136,6 +150,9 @@ class FamilyLocatorData:
         if self._unsub_state is not None:
             self._unsub_state()
             self._unsub_state = None
+        if self._unsub_safety_action is not None:
+            self._unsub_safety_action()
+            self._unsub_safety_action = None
         if self._unsub_tick is not None:
             self._unsub_tick()
             self._unsub_tick = None
@@ -151,6 +168,19 @@ class FamilyLocatorData:
         await self.trip_manager.async_save()
         await self.alert_manager.async_stop()
         await self.store.async_save()
+
+    @callback
+    def _handle_safety_action(self, event: Event) -> None:
+        """Handle a Companion actionable notification acknowledgement."""
+        action = event.data.get("action") if isinstance(event.data, dict) else None
+        if not isinstance(action, str):
+            return
+        device_id = event.data.get("device_id") if isinstance(event.data, dict) else None
+        self.hass.async_create_task(
+            self.safety_manager.async_notification_action(
+                action, device_id if isinstance(device_id, str) else None
+            )
+        )
 
     @callback
     def _refresh_tracked_entities(self) -> None:
@@ -422,6 +452,7 @@ class FamilyLocatorData:
         if removed:
             self.trip_manager.purge_member(member_id)
             await self.alert_manager.async_member_removed(member_id)
+            await self.safety_manager.async_member_removed(member_id)
             self._refresh_tracked_entities()
             await self.store.async_save()
             self.async_notify()
@@ -582,6 +613,95 @@ class FamilyLocatorData:
             "source": source,
         }
 
+    async def async_route_to_place(
+        self, user: Any, member_id: str, place_id: str
+    ) -> dict[str, Any]:
+        """Return an optional estimated road route to a place."""
+        if not self.can_view(user):
+            raise PermissionError("route_unauthorized")
+        member = self.store.get_member(member_id)
+        if member is None:
+            raise KeyError("member_not_found")
+        if not member.sharing_enabled:
+            raise RoutingUnavailable("Location sharing is paused for this member")
+        places = self.alert_manager.all_places()
+        place = next((item for item in places if item["id"] == place_id), None)
+        if place is None:
+            raise KeyError("place_not_found")
+        payload = member_payload(
+            self.hass,
+            member,
+            zones=places,
+            stale_after_minutes=int(self.options.get("stale_after_minutes", 15)),
+            now=datetime.now(UTC),
+        )
+        location = payload.get("location")
+        if not location:
+            raise RoutingUnavailable("No current location is available")
+        result = await self.routing_manager.async_route(
+            (float(location["lat"]), float(location["lng"])),
+            (float(place["lat"]), float(place["lng"])),
+            self.options,
+        )
+        return {
+            **result.to_payload(),
+            "memberId": member_id,
+            "placeId": place_id,
+            "placeName": place["name"],
+        }
+
+    async def async_remove_trips(self, trip_ids: list[str]) -> int:
+        """Delete selected integration-owned trip records."""
+        removed = self.trip_manager.remove_trips(set(trip_ids))
+        self.async_notify()
+        return removed
+
+    async def async_export_trips(
+        self,
+        user: Any,
+        *,
+        member_id: str | None,
+        start: datetime,
+        end: datetime,
+        fmt: str,
+    ) -> dict[str, Any]:
+        """Export authorized trip history locally as CSV or GPX."""
+        visible = [
+            member
+            for member in self.store.members
+            if self.can_view_history(user, member.id)
+            and (member_id is None or member.id == member_id)
+        ]
+        if member_id is not None and not visible:
+            raise PermissionError("history_unauthorized")
+        trips: list[Any] = []
+        for member in visible:
+            result = await self.trip_manager.async_query_member(
+                member,
+                start,
+                end,
+                self.trip_settings,
+                auth_scope=self._history_scope(user, member) + "|export",
+            )
+            if self.can_view_history(user, member.id):
+                trips.extend(result.trips)
+        trips.sort(key=lambda trip: trip.started_at)
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
+        if fmt == "gpx":
+            content = export_gpx(trips, visible)
+            mime = "application/gpx+xml"
+            filename = f"xlab-trips-{stamp}.gpx"
+        else:
+            content = export_csv(trips, visible)
+            mime = "text/csv"
+            filename = f"xlab-trips-{stamp}.csv"
+        return {
+            "filename": filename,
+            "mime": mime,
+            "content": content,
+            "tripCount": len(trips),
+        }
+
     async def async_purge_member_trips(self, member_id: str) -> int:
         """Remove integration-owned trip records for one member."""
         removed = self.trip_manager.purge_member(member_id)
@@ -595,7 +715,11 @@ class FamilyLocatorData:
         member = self.store.get_member(member_id)
         if member is None:
             raise KeyError("member_not_found")
-        return await self.trip_manager.async_member_diagnostics(member, self.trip_settings)
+        return await self.trip_manager.async_member_diagnostics(
+            member,
+            self.trip_settings,
+            int(self.options.get("stale_after_minutes", 15)),
+        )
 
     async def async_set_map_source(
         self,

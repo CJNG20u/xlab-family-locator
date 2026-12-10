@@ -105,6 +105,7 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
           .members=${snapshot.members}
           .places=${snapshot.places}
           .trips=${mapTrips}
+          .playbackPosition=${panel.tripPlaybackPosition}
           .settings=${snapshot.settings}
           .selectedMemberId=${selectedTrip?.status === 'active' ? selectedTrip.memberId : null}
           .showGeofences=${snapshot.settings.showPlaceGeofences}
@@ -128,12 +129,11 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                 ? html`<p class="mt-0.5 text-[10px] text-zinc-500">Recorded ${totalRecordedDistance} · Estimated across gaps ${totalEstimatedDistance}${panel.tripsTotalDistancePartial ? ' · some trips lack distance' : ''}</p>`
                 : nothing}
             </div>
-            <button
-              type="button"
-              class="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5 disabled:opacity-50"
-              ?disabled=${panel.tripsLoading}
-              @click=${() => void panel.loadTrips()}
-            >${icon('RefreshCw', { size: 13, className: panel.tripsLoading ? 'animate-spin' : '' })}<span>Refresh</span></button>
+            <div class="flex flex-wrap justify-end gap-1.5">
+              <button type="button" class="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5 disabled:opacity-50" ?disabled=${panel.tripsLoading} @click=${() => void panel.loadTrips()}>${icon('RefreshCw', { size: 13, className: panel.tripsLoading ? 'animate-spin' : '' })}<span>Refresh</span></button>
+              <button type="button" class="inline-flex min-h-[34px] items-center rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5" @click=${() => void panel.exportTrips('csv')}>CSV</button>
+              <button type="button" class="inline-flex min-h-[34px] items-center rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5" @click=${() => void panel.exportTrips('gpx')}>GPX</button>
+            </div>
           </div>
 
           <div role="group" aria-label="Date range filter" class="grid grid-cols-5 gap-1 rounded-xl border border-white/[0.08] bg-[#0b0e12] p-1">
@@ -206,6 +206,13 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                   : 'border-white/[0.08] bg-[#0b0e12] text-zinc-400 hover:text-zinc-200'}"
               >${member.name.split(' ')[0]}</button>`
             )}
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.06] pt-2 text-[11px]">
+            ${panel.pendingDeleteVisibleTrips
+              ? html`<span class="text-rose-200">Delete ${panel.tripsData.length} visible trip records?</span>
+                  <button type="button" class="rounded-md border border-white/10 px-2 py-1 text-zinc-300" @click=${() => (panel.pendingDeleteVisibleTrips = false)}>Cancel</button>
+                  <button type="button" class="rounded-md bg-rose-600 px-2 py-1 font-semibold text-white" @click=${() => void panel.removeVisibleTrips()}>Delete visible</button>`
+              : html`<button type="button" class="text-zinc-500 hover:text-rose-300" @click=${() => (panel.pendingDeleteVisibleTrips = true)}>Delete visible trips</button>`}
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[0.06] pt-2 text-[11px] text-zinc-300" aria-label="Route legend">
             <span class="inline-flex items-center gap-1.5 text-emerald-300">
@@ -302,6 +309,8 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                               <span class="font-mono tabular-nums">${formatDuration(Math.round(trip.durationMinutes))}</span>
                               <span aria-hidden="true">·</span>
                               <span>${trip.recordedPoints} GPS points</span>
+                              ${trip.stopMinutes > 0 ? html`<span aria-hidden="true">·</span><span>${Math.round(trip.stopMinutes)}m stopped</span>` : nothing}
+                              ${trip.interrupted ? html`<span aria-hidden="true">·</span><span class="text-rose-300">Interrupted</span>` : nothing}
                               ${trip.distanceEstimated
                                 ? html`<span aria-hidden="true">·</span><span class="text-amber-400">Partial route</span>`
                                 : nothing}
@@ -354,6 +363,28 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                             </div>
                           </div>
 
+                          <div class="rounded-xl border border-white/[0.08] bg-black/50 p-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div class="text-[11px] text-zinc-400">Trip playback · ${trip.routePoints.length} recorded points</div>
+                              <div class="flex items-center gap-1.5">
+                                <button type="button" class="min-h-[32px] rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-2.5 text-[11px] text-cyan-200" @click=${() => panel.startTripPlayback(trip.id)}>${icon('Play', { size: 12 })}<span class="ml-1">Play</span></button>
+                                ${panel.tripPlaybackId === trip.id
+                                  ? html`<button type="button" class="min-h-[32px] rounded-lg border border-white/10 px-2.5 text-[11px] text-zinc-300" @click=${() => panel.toggleTripPlayback()}>${panel.tripPlaybackPlaying ? 'Pause' : 'Resume'}</button>
+                                      <button type="button" class="min-h-[32px] rounded-lg border border-white/10 px-2.5 text-[11px] text-zinc-300" @click=${() => panel.stopTripPlayback()}>Stop</button>`
+                                  : nothing}
+                              </div>
+                            </div>
+                            ${panel.tripPlaybackId === trip.id
+                              ? html`<div class="mt-2 space-y-2">
+                                  <input type="range" min="0" max=${Math.max(0, trip.routePoints.length - 1)} .value=${String(panel.tripPlaybackIndex)} @input=${(event: Event) => panel.seekTripPlayback(Number((event.target as HTMLInputElement).value))} class="w-full accent-cyan-400" aria-label="Trip playback timeline" />
+                                  <div class="flex items-center justify-between text-[11px] text-zinc-500">
+                                    <span>Point ${panel.tripPlaybackIndex + 1} / ${trip.routePoints.length}</span>
+                                    <span class="flex gap-1">${[1, 2, 4].map((speed) => html`<button type="button" class="rounded border px-1.5 py-0.5 ${panel.tripPlaybackSpeed === speed ? 'border-cyan-400/40 text-cyan-200' : 'border-white/10 text-zinc-500'}" @click=${() => panel.setTripPlaybackSpeed(speed)}>${speed}×</button>`)}</span>
+                                  </div>
+                                </div>`
+                              : nothing}
+                          </div>
+
                           <div class="space-y-1 text-xs text-zinc-400">
                             ${trip.sparseGps
                               ? html`<div class="rounded-lg border border-amber-400/25 bg-amber-500/[0.07] px-2.5 py-2 text-[11px] leading-relaxed text-amber-100">
@@ -402,6 +433,13 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                                     : ''}
                               </div>
                             </div>
+                          </div>
+                          <div class="flex flex-wrap justify-end gap-2 border-t border-white/[0.06] pt-2">
+                            ${panel.pendingDeleteTripId === trip.id
+                              ? html`<span class="text-[11px] text-rose-200">Delete this integration-owned trip record?</span>
+                                  <button type="button" class="min-h-[32px] rounded-lg border border-white/10 px-2.5 text-[11px] text-zinc-300" @click=${() => (panel.pendingDeleteTripId = null)}>Cancel</button>
+                                  <button type="button" class="min-h-[32px] rounded-lg bg-rose-600 px-2.5 text-[11px] font-semibold text-white" @click=${() => void panel.removeTrip(trip.id)}>Delete trip</button>`
+                              : html`<button type="button" class="min-h-[32px] rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 text-[11px] text-rose-200" @click=${() => (panel.pendingDeleteTripId = trip.id)}>Delete trip</button>`}
                           </div>
                         </div>`
                       : nothing}

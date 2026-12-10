@@ -26,6 +26,9 @@ from .const import (
     CONF_MAP_ATTRIBUTION,
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
+    CONF_ROUTING_CONSENT,
+    CONF_ROUTING_PROVIDER,
+    CONF_ROUTING_URL,
     CONF_STALE_AFTER_MINUTES,
     CONF_TRIP_AUTO_LOCATION_REFRESH,
     CONF_TRIP_HISTORY_VISIBILITY,
@@ -39,6 +42,9 @@ from .const import (
     DEFAULT_MAP_ATTRIBUTION,
     DEFAULT_MAP_SOURCE,
     DEFAULT_MAP_TILE_URL,
+    DEFAULT_ROUTING_CONSENT,
+    DEFAULT_ROUTING_PROVIDER,
+    DEFAULT_ROUTING_URL,
     DEFAULT_STALE_AFTER_MINUTES,
     DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
     DEFAULT_TRIP_HISTORY_VISIBILITY,
@@ -802,6 +808,14 @@ def build_snapshot(
                     CONF_ALERT_HISTORY_RETENTION_DAYS,
                     DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
                 )
+            ),
+            "routingProvider": str(options.get(CONF_ROUTING_PROVIDER, DEFAULT_ROUTING_PROVIDER)),
+            "routingUrl": str(options.get(CONF_ROUTING_URL, DEFAULT_ROUTING_URL)),
+            "routingConsent": bool(options.get(CONF_ROUTING_CONSENT, DEFAULT_ROUTING_CONSENT)),
+            "routingAvailable": bool(
+                str(options.get(CONF_ROUTING_PROVIDER, DEFAULT_ROUTING_PROVIDER)) != "disabled"
+                and str(options.get(CONF_ROUTING_URL, "")).strip()
+                and options.get(CONF_ROUTING_CONSENT, DEFAULT_ROUTING_CONSENT)
             ),
         },
         "capabilities": dict(CAPABILITIES),

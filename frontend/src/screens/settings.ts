@@ -604,7 +604,18 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                                 <span class="rounded-full border px-2 py-0.5 ${diagnostics.nativeSpeedAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-white/10 text-zinc-500'}">Speed sensor ${diagnostics.nativeSpeedAvailable ? 'available' : 'missing'}</span>
                                 <span class="rounded-full border px-2 py-0.5 ${diagnostics.activityAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-white/10 text-zinc-500'}">Activity sensor ${diagnostics.activityAvailable ? 'available' : 'missing'}</span>
                                 <span class="rounded-full border px-2 py-0.5 ${diagnostics.geocodedLocationAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-white/10 text-zinc-500'}">Geocoded address ${diagnostics.geocodedLocationAvailable ? 'available' : 'missing'}</span>
+                                <span class="rounded-full border px-2 py-0.5 ${diagnostics.notificationAvailable ? 'border-emerald-400/30 text-emerald-300' : 'border-amber-400/30 text-amber-300'}">Notifications ${diagnostics.notificationAvailable ? 'available' : 'unavailable'}</span>
+                                <span class="rounded-full border border-white/10 px-2 py-0.5 text-zinc-400">${diagnostics.platform} · ${diagnostics.freshness}</span>
                               </div>
+                              <div class="grid grid-cols-2 gap-1 text-[11px] text-zinc-400 sm:grid-cols-3">
+                                ${diagnostics.capabilities.map((capability) => html`<span class="${capability.available ? 'text-emerald-300' : 'text-zinc-500'}">${capability.available ? '✓' : '×'} ${capability.label}</span>`)}
+                              </div>
+                              ${diagnostics.notificationTargetReason
+                                ? html`<div class="rounded-lg border border-amber-400/20 bg-amber-500/[0.06] px-2.5 py-2 text-[11px] text-amber-200">${diagnostics.notificationTargetReason}</div>`
+                                : nothing}
+                              ${diagnostics.recommendedSettings.length > 0
+                                ? html`<ul class="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400">${diagnostics.recommendedSettings.map((item) => html`<li>${item}</li>`)}</ul>`
+                                : nothing}
                               ${Object.keys(diagnostics.rejectionReasons).length > 0
                                 ? html`<div class="text-[11px] text-zinc-400">
                                     Rejected samples: ${Object.entries(diagnostics.rejectionReasons).map(([reason, count]) => `${reason.replaceAll('_', ' ')} (${count})`).join(' · ')}

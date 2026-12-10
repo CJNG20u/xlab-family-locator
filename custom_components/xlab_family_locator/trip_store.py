@@ -88,6 +88,11 @@ class TripStore:
     def active_trips(self) -> list[TripRecord]:
         return [trip for trip in self.trips if trip.status == "active"]
 
+    def remove_trips(self, trip_ids: set[str]) -> int:
+        before = len(self.trips)
+        self.trips = [trip for trip in self.trips if trip.id not in trip_ids]
+        return before - len(self.trips)
+
     def remove_member(self, member_id: str) -> int:
         before = len(self.trips)
         self.trips = [trip for trip in self.trips if trip.member_id != member_id]

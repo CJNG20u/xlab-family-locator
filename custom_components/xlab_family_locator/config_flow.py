@@ -25,6 +25,10 @@ from .const import (
     CONF_MAP_ATTRIBUTION,
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
+    CONF_ROUTING_CONSENT,
+    CONF_ROUTING_PROVIDER,
+    CONF_ROUTING_TIMEOUT,
+    CONF_ROUTING_URL,
     CONF_STALE_AFTER_MINUTES,
     CONF_TRIP_AUTO_LOCATION_REFRESH,
     CONF_TRIP_HISTORY_VISIBILITY,
@@ -44,6 +48,10 @@ from .const import (
     DEFAULT_MAP_SOURCE,
     DEFAULT_MAP_TILE_URL,
     DEFAULT_OPTIONS,
+    DEFAULT_ROUTING_CONSENT,
+    DEFAULT_ROUTING_PROVIDER,
+    DEFAULT_ROUTING_TIMEOUT,
+    DEFAULT_ROUTING_URL,
     DEFAULT_STALE_AFTER_MINUTES,
     DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
     DEFAULT_TRIP_HISTORY_VISIBILITY,
@@ -218,6 +226,33 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                     DEFAULT_TRIP_AUTO_LOCATION_REFRESH,
                 ),
             ): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_ROUTING_PROVIDER,
+                default=options.get(CONF_ROUTING_PROVIDER, DEFAULT_ROUTING_PROVIDER),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value="disabled", label="Disabled"),
+                        selector.SelectOptionDict(value="osrm", label="OSRM"),
+                        selector.SelectOptionDict(value="valhalla", label="Valhalla"),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Optional(
+                CONF_ROUTING_URL,
+                default=options.get(CONF_ROUTING_URL, DEFAULT_ROUTING_URL),
+            ): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
+            ),
+            vol.Optional(
+                CONF_ROUTING_CONSENT,
+                default=options.get(CONF_ROUTING_CONSENT, DEFAULT_ROUTING_CONSENT),
+            ): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_ROUTING_TIMEOUT,
+                default=options.get(CONF_ROUTING_TIMEOUT, DEFAULT_ROUTING_TIMEOUT),
+            ): _number_selector(minimum=3, maximum=30, step=1, unit="s"),
             vol.Optional(
                 CONF_TRIP_HISTORY_VISIBILITY,
                 default=options.get(CONF_TRIP_HISTORY_VISIBILITY, DEFAULT_TRIP_HISTORY_VISIBILITY),

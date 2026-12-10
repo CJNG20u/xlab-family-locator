@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -58,7 +59,24 @@ def set_location(hass: HomeAssistant, lat: float, lng: float, accuracy: float = 
         "device_tracker.phone",
         "not_home",
         {"latitude": lat, "longitude": lng, "gps_accuracy": accuracy},
+        force_update=True,
     )
+
+
+async def evaluate_fix(
+    hass: HomeAssistant,
+    manager: AlertManager,
+    person: MemberConfig,
+    people: list[MemberConfig],
+    now: datetime,
+    *,
+    lat: float,
+    lng: float,
+    accuracy: float = 10,
+    opts: dict[str, Any] | None = None,
+) -> None:
+    set_location(hass, lat, lng, accuracy)
+    await manager.async_evaluate_member(person, people, opts or options(), now)
 
 
 def set_battery(hass: HomeAssistant, level: int, charging: bool = False) -> None:
@@ -72,6 +90,28 @@ def set_battery(hass: HomeAssistant, level: int, charging: bool = False) -> None
         "on" if charging else "off",
         {"device_class": "battery_charging"},
     )
+
+
+def seed_membership(
+    manager: AlertManager,
+    person: MemberConfig,
+    place: CustomPlace,
+    *,
+    inside: bool,
+    when: datetime | None = None,
+) -> None:
+    stamp = (when or (datetime.now(UTC) - timedelta(hours=1))).isoformat()
+    runtime = manager.store.runtime_for_member(person.id)
+    memberships = runtime.setdefault("memberships", {})
+    memberships[place.id] = {
+        "inside": inside,
+        "candidate": None,
+        "candidate_since": None,
+        "candidate_samples": 0,
+        "last_seen": stamp,
+        "last_fix_iso": None,
+        "last_changed_at": stamp,
+    }
 
 
 async def setup_manager(
@@ -149,12 +189,14 @@ async def test_arrival_and_departure_hysteresis(
     set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(person, [person], options(), now)
     assert notifications == []
+    set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=1))
     assert len(notifications) == 1
     assert "arrived at School" in notifications[0]["message"]
 
     set_location(hass, 45.4, -122.7)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=2))
+    set_location(hass, 45.4, -122.7)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=3))
     assert len(notifications) == 2
     assert "left School" in notifications[1]["message"]
@@ -242,6 +284,7 @@ async def test_notification_failure_is_recorded_without_retry_storm(
     now = datetime.now(UTC)
     set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(person, [person], options(), now)
+    set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=1))
     assert len(calls) == 1
     assert manager.store.history[0].result == "failed"
@@ -388,6 +431,7 @@ async def test_scheduled_arrival_and_departure_fire_once_per_occurrence(
     manager = await setup_manager(hass, [person])
     manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
+    seed_membership(manager, person, place, inside=False)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
     now = datetime.now(UTC)
@@ -415,6 +459,7 @@ async def test_scheduled_departure_reports_still_present(
     manager = await setup_manager(hass, [person])
     manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
+    seed_membership(manager, person, place, inside=True)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
     await add_rule(
@@ -467,11 +512,13 @@ async def test_notification_cooldown_suppresses_repeated_rule(
     now = datetime.now(UTC)
     set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(person, [person], options(), now)
+    set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=1))
     assert len(notifications) == 1
     rule.last_triggered_at = now.isoformat()
     set_location(hass, 45.4, -122.7)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=2))
+    set_location(hass, 45.4, -122.7)
     await manager.async_evaluate_member(person, [person], options(), now + timedelta(seconds=3))
     assert len(notifications) == 1
 
@@ -513,6 +560,7 @@ async def test_scheduled_unknown_location_does_not_claim_absence(
     manager = await setup_manager(hass, [person])
     manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
+    seed_membership(manager, person, place, inside=False)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
     await add_rule(
@@ -564,6 +612,7 @@ async def test_notification_privacy_can_hide_place_names(
     set_location(hass, 45.5001, -122.6001)
     privacy_options = options(alert_include_place_names=False)
     await manager.async_evaluate_member(person, [person], privacy_options, now)
+    set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(
         person, [person], privacy_options, now + timedelta(seconds=1)
     )
@@ -629,8 +678,14 @@ async def test_overlapping_geofences_track_membership_independently(
     now = datetime.now(UTC)
     set_location(hass, 45.502, -122.602)  # inside large, outside small
     for offset in (0, 1):
-        await manager.async_evaluate_member(
-            person, [person], options(), now + timedelta(seconds=offset)
+        await evaluate_fix(
+            hass,
+            manager,
+            person,
+            [person],
+            now + timedelta(seconds=offset),
+            lat=45.502,
+            lng=-122.602,
         )
     assert [call["message"].rsplit(" at ", 1)[0] for call in notifications] == [
         "Rosy arrived at Large"
@@ -638,8 +693,14 @@ async def test_overlapping_geofences_track_membership_independently(
 
     set_location(hass, 45.5, -122.6)  # enters small; remains inside large
     for offset in (2, 3):
-        await manager.async_evaluate_member(
-            person, [person], options(), now + timedelta(seconds=offset)
+        await evaluate_fix(
+            hass,
+            manager,
+            person,
+            [person],
+            now + timedelta(seconds=offset),
+            lat=45.5,
+            lng=-122.6,
         )
     assert [call["message"].rsplit(" at ", 1)[0] for call in notifications] == [
         "Rosy arrived at Large",
@@ -648,8 +709,14 @@ async def test_overlapping_geofences_track_membership_independently(
 
     set_location(hass, 45.55, -122.65)
     for offset in (4, 5):
-        await manager.async_evaluate_member(
-            person, [person], options(), now + timedelta(seconds=offset)
+        await evaluate_fix(
+            hass,
+            manager,
+            person,
+            [person],
+            now + timedelta(seconds=offset),
+            lat=45.55,
+            lng=-122.65,
         )
     assert [call["message"].rsplit(" at ", 1)[0] for call in notifications] == [
         "Rosy arrived at Large",
@@ -687,6 +754,7 @@ async def test_stale_gps_during_dwell_requires_fresh_evidence(
         now + timedelta(minutes=2),
     )
     assert notifications == []
+    set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(
         person,
         [person],
@@ -785,6 +853,7 @@ async def test_scheduled_after_reload_does_not_claim_missed_arrival(
     set_location(hass, 45.4, -122.7)
     manager = await setup_manager(hass, [person])
     place = await add_place(manager)
+    seed_membership(manager, person, place, inside=False)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
     await add_rule(
@@ -837,6 +906,7 @@ async def test_consent_revoked_during_delivery_stops_pending_recipients(
     now = datetime.now(UTC)
     set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(target, people, options(), now)
+    set_location(hass, 45.5001, -122.6001)
     await manager.async_evaluate_member(target, people, options(), now + timedelta(seconds=1))
     assert sends == [first.id]
     assert manager.store.history[0].result == "partial"
@@ -907,6 +977,7 @@ async def test_scheduled_grace_and_exception_are_respected(
     manager = await setup_manager(hass, [person])
     manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
+    seed_membership(manager, person, place, inside=False)
     local_now = dt_util.now()
     scheduled_dt = local_now - timedelta(minutes=2)
     scheduled = scheduled_dt.strftime("%H:%M")
@@ -944,4 +1015,142 @@ async def test_scheduled_grace_and_exception_are_respected(
     await manager.async_evaluate_member(
         person, [person], options(), datetime.now(UTC) + timedelta(minutes=10)
     )
+    assert notifications == []
+
+
+async def test_repeated_same_fix_never_counts_as_new_dwell_sample(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.4, -122.7)
+    manager = await setup_manager(hass, [person])
+    place = await add_place(manager)
+    await add_rule(manager, [person], place.id, "arrival")
+    now = datetime.now(UTC)
+    set_location(hass, 45.5001, -122.6001)
+    for offset in (0, 1, 2, 3, 4):
+        # Unrelated battery/timer evaluations reuse the same GPS timestamp.
+        if offset:
+            set_battery(hass, 50 - offset)
+        await manager.async_evaluate_member(
+            person, [person], options(), now + timedelta(minutes=offset)
+        )
+    assert notifications == []
+    set_location(hass, 45.5001, -122.6001)
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=5))
+    assert len(notifications) == 1
+
+
+async def test_scheduled_alerts_use_each_overlapping_place_independently(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
+    large = await manager.async_add_place(
+        {
+            "name": "Large",
+            "lat": 45.5,
+            "lng": -122.6,
+            "radius_meters": 500,
+            "icon": "mdi:map-marker",
+        }
+    )
+    small = await manager.async_add_place(
+        {
+            "name": "Small",
+            "lat": 45.5,
+            "lng": -122.6,
+            "radius_meters": 100,
+            "icon": "mdi:map-marker",
+        }
+    )
+    seed_membership(manager, person, large, inside=True)
+    seed_membership(manager, person, small, inside=True)
+    local_now = dt_util.now()
+    scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
+    await add_rule(
+        manager,
+        [person],
+        large.id,
+        "scheduled_arrival",
+        scheduled_time=scheduled,
+        grace_minutes=0,
+        cooldown_minutes=0,
+    )
+    await add_rule(
+        manager,
+        [person],
+        large.id,
+        "scheduled_departure",
+        scheduled_time=scheduled,
+        grace_minutes=0,
+        cooldown_minutes=0,
+    )
+    await manager.async_evaluate_member(person, [person], options(), datetime.now(UTC))
+    assert len(notifications) == 1
+    assert "has not left Large" in notifications[0]["message"]
+
+
+async def test_concurrent_rule_evaluation_is_serialized(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
+    place = await add_place(manager)
+    rule = await add_rule(manager, [person], place.id, "arrival")
+    sends: list[str] = []
+
+    async def slow_send(_hass, recipient, **_kwargs):
+        await asyncio.sleep(0)
+        sends.append(recipient.id)
+        return True, None
+
+    monkeypatch.setattr(alert_manager_module, "async_send_companion_notification", slow_send)
+    now = datetime.now(UTC)
+    await asyncio.gather(
+        manager._fire_rule(
+            rule,
+            person,
+            [person],
+            manager.all_places(),
+            options(),
+            now,
+            bypass_cooldown=True,
+        ),
+        manager._fire_rule(
+            rule,
+            person,
+            [person],
+            manager.all_places(),
+            options(),
+            now,
+            bypass_cooldown=True,
+        ),
+    )
+    assert sends == [person.id]
+
+
+async def test_rule_paused_between_evaluation_and_send_is_not_delivered(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    place = await add_place(manager)
+    rule = await add_rule(manager, [person], place.id, "arrival")
+    await manager.async_set_alert_paused(rule.id, True)
+    result = await manager._fire_rule(
+        rule,
+        person,
+        [person],
+        manager.all_places(),
+        options(),
+        datetime.now(UTC),
+        bypass_cooldown=True,
+    )
+    assert result == "skipped"
     assert notifications == []

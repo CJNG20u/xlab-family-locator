@@ -184,6 +184,8 @@ class TripRecord:
     route_confidence: str = "unavailable"
     route_confidence_percent: int = 0
     sparse_gps: bool = False
+    stop_minutes: float = 0.0
+    interrupted: bool = False
     last_seen_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -226,6 +228,8 @@ class TripRecord:
             "route_confidence": self.route_confidence,
             "route_confidence_percent": self.route_confidence_percent,
             "sparse_gps": self.sparse_gps,
+            "stop_minutes": self.stop_minutes,
+            "interrupted": self.interrupted,
             "last_seen_at": self.last_seen.isoformat(),
             "created_at": self.created_at.isoformat(),
         }
@@ -316,6 +320,8 @@ class TripRecord:
             route_confidence=route_confidence,
             route_confidence_percent=confidence_percent,
             sparse_gps=bool(sparse_gps),
+            stop_minutes=_safe_float(data.get("stop_minutes")) or 0.0,
+            interrupted=bool(data.get("interrupted", False)),
             last_seen_at=_parse_datetime(
                 data.get("last_seen_at") or data.get("ended_at") or data.get("started_at")
             ),
@@ -349,6 +355,8 @@ class TripRecord:
             "routeConfidence": self.route_confidence,
             "routeConfidencePercent": self.route_confidence_percent,
             "sparseGps": self.sparse_gps,
+            "stopMinutes": round(self.stop_minutes, 1),
+            "interrupted": self.interrupted,
             "maxSpeedMph": _round_or_none(self.max_speed_mph, 1),
             "maxSpeedSource": self.max_speed_source,
             "movementType": self.movement_type,
@@ -544,6 +552,7 @@ def _build_trip(
     max_speed, max_source = _max_speed(used, settings)
     movement_type, movement_source = _movement_type(used, avg_speed if distance_available else None)
     completeness = _data_completeness(used, settings)
+    stop_minutes = _stop_minutes(used, settings)
     quality = _route_quality(used, settings, completeness, gap_connections)
     start_label = _sample_label(start_sample)
     end_label = _sample_label(last_sample)
@@ -585,6 +594,8 @@ def _build_trip(
         route_confidence=quality["route_confidence"],
         route_confidence_percent=quality["route_confidence_percent"],
         sparse_gps=quality["sparse_gps"],
+        stop_minutes=stop_minutes,
+        interrupted=bool(gap_connections) and completeness < 50,
         last_seen_at=last_sample.timestamp,
         created_at=datetime.now(UTC),
     )
@@ -814,6 +825,17 @@ def _data_completeness(samples: list[TripSample], settings: TripSettings) -> flo
         if seconds <= settings.max_gap_minutes * 60:
             covered += seconds
     return min(100.0, max(0.0, covered / total * 100))
+
+
+def _stop_minutes(samples: list[TripSample], settings: TripSettings) -> float:
+    seconds = 0.0
+    for index in range(1, len(samples)):
+        if _is_stationary(samples[index - 1], samples[index], settings):
+            seconds += max(
+                0.0,
+                (samples[index].timestamp - samples[index - 1].timestamp).total_seconds(),
+            )
+    return round(seconds / 60, 1)
 
 
 def _route_quality(

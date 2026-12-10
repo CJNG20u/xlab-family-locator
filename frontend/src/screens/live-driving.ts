@@ -73,6 +73,11 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
     snapshot.trips.find(
       (trip) => trip.memberId === activeMember.id && trip.status === 'active'
     ) ?? null;
+  const homePlace = snapshot.places.find((place) => place.category === 'home') ?? null;
+  const route =
+    panel.routingResult && panel.routingResult.memberId === activeMember.id
+      ? panel.routingResult
+      : null;
 
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
@@ -81,6 +86,7 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
           .members=${snapshot.members}
           .places=${snapshot.places}
           .trips=${activeTrip ? [activeTrip] : []}
+          .estimatedRoute=${route?.coordinates ?? []}
           .settings=${snapshot.settings}
           .selectedMemberId=${activeMember.id}
           .followMemberId=${panel.liveFollowEnabled ? activeMember.id : null}
@@ -111,6 +117,11 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
               ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
               : 'border-white/10 bg-[#0b0e12]/90 text-zinc-300 hover:text-white'}"
           >${icon('Compass', { size: 14 })}<span>${panel.liveFollowEnabled ? 'Following Person' : 'Follow Paused'}</span></button>
+          <button
+            type="button"
+            @click=${() => panel.toggleMapFullscreen()}
+            class="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3 py-2 text-xs font-medium text-zinc-100 backdrop-blur-md transition-colors hover:bg-zinc-900"
+          >${icon('Map', { size: 14 })}<span>Fullscreen</span></button>
         </div>
 
         ${stale
@@ -273,10 +284,13 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
         <div class="grid grid-cols-3 gap-2.5">
           <div class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-3">
             <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
-              ${icon('Clock', { size: 14, className: 'text-cyan-400' })}<span>ETA</span>
+              ${icon('Clock', { size: 14, className: 'text-cyan-400' })}<span>ETA home</span>
             </div>
-            <div class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">—</div>
-            <div class="truncate text-[11px] text-zinc-500">Routing v0.2.0</div>
+            <div class="mt-1.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">${route ? `${Math.round(route.durationMinutes)} min` : '—'}</div>
+            <div class="truncate text-[11px] text-zinc-500">${route ? `${formatDistance(route.distanceMiles, snapshot.settings.unitSystem)} · estimated road` : snapshot.settings.routingAvailable ? 'Calculate optional route' : 'Routing disabled'}</div>
+            ${snapshot.settings.routingAvailable && homePlace
+              ? html`<button type="button" ?disabled=${panel.routingLoading} class="mt-1.5 min-h-[28px] rounded-md border border-violet-400/30 px-2 text-[10px] text-violet-200 disabled:opacity-50" @click=${() => (route ? panel.clearRoute() : void panel.routeToPlace(activeMember.id, homePlace.id))}>${route ? 'Hide route' : panel.routingLoading ? 'Routing…' : 'Route home'}</button>`
+              : nothing}
           </div>
           <div class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-3">
             <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">

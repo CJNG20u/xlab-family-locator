@@ -10,9 +10,15 @@ import type {
   LocationRequestResult,
   NotificationTarget,
   PlaceInput,
+  SafetyEvent,
+  SafetyEventType,
+  SafetyHistoryResult,
+  SafetyStatus,
   MemberDiagnostics,
   SavedPlace,
   SmartAlert,
+  RoutingResult,
+  TripExportResult,
   TripHistoryQuery,
   TripHistoryResult,
   MapSourceUpdate,
@@ -34,6 +40,9 @@ const COMMANDS = {
   memberDiagnostics: 'xlab_family_locator/members/diagnostics',
   tripsQuery: 'xlab_family_locator/trips/query',
   tripsPurge: 'xlab_family_locator/trips/purge',
+  tripsRemove: 'xlab_family_locator/trips/remove',
+  tripsExport: 'xlab_family_locator/trips/export',
+  routingRoute: 'xlab_family_locator/routing/route',
   usersList: 'xlab_family_locator/users/list',
   placeAdd: 'xlab_family_locator/places/add',
   placeUpdate: 'xlab_family_locator/places/update',
@@ -46,6 +55,13 @@ const COMMANDS = {
   alertHistoryClear: 'xlab_family_locator/alerts/history/clear',
   alertTest: 'xlab_family_locator/alerts/test',
   notificationTargets: 'xlab_family_locator/notifications/targets',
+  safetyStatus: 'xlab_family_locator/safety/status',
+  safetyTrigger: 'xlab_family_locator/safety/trigger',
+  safetyAck: 'xlab_family_locator/safety/ack',
+  safetyCancel: 'xlab_family_locator/safety/cancel',
+  safetyResolve: 'xlab_family_locator/safety/resolve',
+  safetyHistory: 'xlab_family_locator/safety/history',
+  safetySettings: 'xlab_family_locator/safety/settings/update',
 } as const;
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
@@ -231,6 +247,34 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
     });
   }
 
+  async removeTrips(tripIds: string[]): Promise<{ removed: number }> {
+    return this.call<{ removed: number }>({
+      type: COMMANDS.tripsRemove,
+      trip_ids: tripIds,
+    });
+  }
+
+  async routeToPlace(memberId: string, placeId: string): Promise<RoutingResult> {
+    return this.call<RoutingResult>({
+      type: COMMANDS.routingRoute,
+      member_id: memberId,
+      place_id: placeId,
+    });
+  }
+
+  async exportTrips(
+    query: TripHistoryQuery,
+    format: 'csv' | 'gpx'
+  ): Promise<TripExportResult> {
+    return this.call<TripExportResult>({
+      type: COMMANDS.tripsExport,
+      member_id: query.memberId ?? null,
+      start: query.start,
+      end: query.end,
+      format,
+    });
+  }
+
   async listUsers(): Promise<HaUser[]> {
     const result = await this.call<{ users: HaUser[] }>({
       type: COMMANDS.usersList,
@@ -326,6 +370,69 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
       type: COMMANDS.notificationTargets,
     });
     return result.targets;
+  }
+
+  async getSafetyStatus(): Promise<SafetyStatus> {
+    return this.call<SafetyStatus>({ type: COMMANDS.safetyStatus });
+  }
+
+  async triggerSafetyEvent(
+    eventType: SafetyEventType,
+    memberId: string,
+    message = ''
+  ): Promise<SafetyEvent> {
+    const result = await this.call<{ event: SafetyEvent }>({
+      type: COMMANDS.safetyTrigger,
+      event_type: eventType,
+      member_id: memberId,
+      message,
+    });
+    return result.event;
+  }
+
+  async acknowledgeSafetyEvent(eventId: string): Promise<SafetyEvent> {
+    const result = await this.call<{ event: SafetyEvent }>({
+      type: COMMANDS.safetyAck,
+      event_id: eventId,
+    });
+    return result.event;
+  }
+
+  async cancelSafetyEvent(eventId: string): Promise<SafetyEvent> {
+    const result = await this.call<{ event: SafetyEvent }>({
+      type: COMMANDS.safetyCancel,
+      event_id: eventId,
+    });
+    return result.event;
+  }
+
+  async resolveSafetyEvent(eventId: string, note = ''): Promise<SafetyEvent> {
+    const result = await this.call<{ event: SafetyEvent }>({
+      type: COMMANDS.safetyResolve,
+      event_id: eventId,
+      note,
+    });
+    return result.event;
+  }
+
+  async querySafetyHistory(offset = 0, limit = 50): Promise<SafetyHistoryResult> {
+    return this.call<SafetyHistoryResult>({
+      type: COMMANDS.safetyHistory,
+      offset,
+      limit,
+    });
+  }
+
+  async updateSafetySettings(patch: {
+    enabled?: boolean;
+    contact_member_ids?: string[];
+    include_location?: boolean;
+    cancellation_seconds?: number;
+  }): Promise<SafetyStatus> {
+    return this.call<SafetyStatus>({
+      type: COMMANDS.safetySettings,
+      ...patch,
+    });
   }
 
   async updateMemberHistory(

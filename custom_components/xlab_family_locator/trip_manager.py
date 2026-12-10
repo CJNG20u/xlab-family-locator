@@ -8,11 +8,11 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .companion import resolve_address_entity
+from .companion import resolve_address_entity, resolve_notify_target
 from .const import TRIP_QUERY_DEFAULT_LIMIT, TRIP_QUERY_MAX_DAYS, TRIP_QUERY_MAX_LIMIT
 from .history import HistoryResult, async_get_history_samples, recorder_is_available
 from .models import MemberConfig
-from .state import get_location, speed_mph_from_tracker, zone_payloads
+from .state import get_location, member_payload, speed_mph_from_tracker, zone_payloads
 from .trip_store import TripStore
 from .trips import (
     TripRecord,
@@ -208,6 +208,13 @@ class TripManager:
             except Exception:
                 continue
 
+    def remove_trips(self, trip_ids: set[str]) -> int:
+        removed = self.store.remove_trips(trip_ids)
+        if removed:
+            self.store.async_delay_save()
+            self.invalidate_cache()
+        return removed
+
     def purge_member(self, member_id: str) -> int:
         removed = self.store.remove_member(member_id)
         if removed:
@@ -216,7 +223,10 @@ class TripManager:
         return removed
 
     async def async_member_diagnostics(
-        self, member: MemberConfig, settings: TripSettings
+        self,
+        member: MemberConfig,
+        settings: TripSettings,
+        stale_after_minutes: int = 15,
     ) -> dict[str, Any]:
         """Return privacy-safe tracking diagnostics for one enrolled device."""
         now = datetime.now(UTC)
@@ -248,6 +258,81 @@ class TripManager:
         address_available = bool(
             address_entity and self.hass.states.get(address_entity) is not None
         )
+        notify_target = resolve_notify_target(self.hass, member)
+        capabilities = [
+            {"key": "gps", "label": "GPS location", "available": location is not None},
+            {
+                "key": "accuracy",
+                "label": "GPS accuracy",
+                "available": location is not None and location.get("accuracyMeters") is not None,
+            },
+            {
+                "key": "battery",
+                "label": "Battery percentage",
+                "available": bool(member.battery_entity_id)
+                and self.hass.states.get(member.battery_entity_id) is not None,
+            },
+            {
+                "key": "charging",
+                "label": "Charging state",
+                "available": bool(member.charging_entity_id)
+                and self.hass.states.get(member.charging_entity_id) is not None,
+            },
+            {
+                "key": "activity",
+                "label": "Activity classification",
+                "available": activity_available,
+            },
+            {
+                "key": "speed",
+                "label": "Movement speed",
+                "available": speed_available,
+            },
+            {
+                "key": "heading",
+                "label": "Direction of travel",
+                "available": location is not None and location.get("heading") is not None,
+            },
+            {
+                "key": "address",
+                "label": "Geocoded location",
+                "available": address_available,
+            },
+            {
+                "key": "notifications",
+                "label": "Companion notifications",
+                "available": notify_target is not None,
+            },
+        ]
+        missing = [item["label"] for item in capabilities if not item["available"]]
+        platform = member.platform
+        recommended: list[str] = []
+        if platform == "android":
+            recommended.extend(
+                [
+                    "Enable high-accuracy location for the Companion app.",
+                    "Allow background location access.",
+                    "Exclude the Companion app from aggressive battery optimisation.",
+                ]
+            )
+        elif platform == "ios":
+            recommended.extend(
+                [
+                    "Allow Always location access for the Companion app.",
+                    "Enable Background App Refresh and Motion & Fitness.",
+                    "Expect iOS to throttle background updates; do not require constant tracking.",
+                ]
+            )
+        if notify_target is None:
+            recommended.append(
+                "Enable notifications in the Companion app and reload Home Assistant so the notify target is registered."
+            )
+        if not activity_available:
+            recommended.append("Enable the Companion activity sensor for movement classification.")
+        if not address_available:
+            recommended.append(
+                "Enable the Companion Geocoded Location sensor for readable addresses."
+            )
         rejection_reasons = dict(validation.rejected)
         return {
             "memberId": member.id,
@@ -264,6 +349,29 @@ class TripManager:
             "nativeSpeedAvailable": speed_available,
             "activityAvailable": activity_available,
             "geocodedLocationAvailable": address_available,
+            "platform": member.platform,
+            "deviceModel": member.device_model,
+            "trackerEntityId": member.tracker_entity_id,
+            "notificationAvailable": notify_target is not None,
+            "notificationTargetReason": None
+            if notify_target is not None
+            else "No available official Companion notify target. Open the Companion app, enable notifications, and reload Home Assistant.",
+            "locationSource": "speed_sensor" if member.speed_entity_id else "device_tracker",
+            "directionDegrees": None if location is None else location.get("heading"),
+            "freshness": payload.get("signalQuality")
+            if (
+                payload := member_payload(
+                    self.hass,
+                    member,
+                    zones=zone_payloads(self.hass),
+                    stale_after_minutes=stale_after_minutes,
+                    now=now,
+                )
+            )
+            else None,
+            "capabilities": capabilities,
+            "missingCapabilities": missing,
+            "recommendedSettings": recommended,
             "acceptedSamples": len(accepted),
             "rejectedSamples": validation.rejected_count,
             "rejectionReasons": rejection_reasons,

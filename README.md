@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.3.1.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places and native Companion notifications** are functional. Routing/ETA, SOS, crash detection and advanced emergency features remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.5.0.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.3.1
+## What works in v0.5.0
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -56,6 +56,10 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Geofencing and saved places | ✅ | Native HA zones read-only; integration-owned custom places with radius, icon, map pin and associated alerts |
 | Native Companion notifications | ✅ | Official Companion notify targets only; service acceptance is reported, not confirmed delivery |
 | Alert history | ✅ | Local bounded history with clear/purge and no Recorder changes |
+| Safety Center | ✅ | Manual SOS, voluntary check-ins, acknowledgments, cancellation/resolution and local safety history |
+| Trip playback and exports | ✅ | Recorded-point playback, speed controls, timeline scrubbing, CSV/GPX export, individual/bulk delete |
+| Optional road routing | ✅ | Disabled by default; administrator-configured OSRM/Valhalla with explicit coordinate-sharing consent |
+| Companion diagnostics | ✅ | Capability matrix, missing sensors, notification availability and platform guidance |
 | SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
 | Routing, ETA and traffic | 🕒 Planned | ETA stays blank until a routing provider is implemented |
 | Recorder history duplication | ❌ | Not implemented by design |
@@ -226,6 +230,42 @@ When a member is stale, an administrator can use **Request update** on the famil
 
 ---
 
+## Safety Center
+
+Safety features are administrator-only and opt-in.
+
+- Manual SOS with explicit confirmation.
+- Voluntary check-ins: I'm OK, arrived safely, need assistance, please contact me.
+- Authorized safety contacts receive official Companion notifications.
+- Last known place, location age, accuracy and battery may be included when consent permits; raw coordinates are not included.
+- Recipients can acknowledge through actionable Companion notification actions where supported, or through the Safety Center.
+- Events can be cancelled or resolved, with acknowledgment and notification results recorded locally.
+- Safety history is bounded and local.
+- xLab never contacts emergency services automatically and is not a certified emergency response system.
+- Automatic crash detection is explicitly unsupported in v0.5.0 because official Companion sensors do not provide validated collision detection.
+
+---
+
+## Optional road routing
+
+Road routing is disabled by default and never required for live tracking or trip history.
+
+- Supported providers: OSRM and Valhalla endpoints configured by an administrator.
+- Coordinates are sent to the configured routing server only after explicit consent in integration options.
+- Results are cached briefly and rate-limited.
+- The map shows estimated road routes separately from recorded GPS segments.
+- Estimated road distance/time is labelled and never presented as the actual route driven.
+- Failure, timeout or disabled routing falls back to local GPS functionality.
+- No API keys or credentials are embedded in URLs.
+
+### Estimated road route display
+
+- Recorded GPS remains the source of truth.
+- Estimated road routing uses a violet dashed overlay and is clearly labelled.
+- No road snapping modifies the stored trip.
+
+---
+
 ## Smart alerts and geofencing
 
 Alerts are evaluated locally and event-driven. Rules are persisted in the integration's own storage, restored after restart and cleaned up on unload/removal.
@@ -337,7 +377,7 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
 - The route legend is rendered outside the map overlay in the trip panel, so it cannot overlap OpenFreeMap/provider attribution on mobile screens.
-- Zones are read from real `zone.*` entities and are read-only in v0.3.1.
+- Zones are read from real `zone.*` entities and are read-only in v0.5.0.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -355,9 +395,9 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 
 HACS installs the integration; the compiled panel is already present in the repository.
 
-### Upgrading from 0.2.x
+### Upgrading from earlier releases
 
-Existing enrolled members, settings, trips and map configuration are preserved. v0.3.0 adds a separate local alert/place store, so no migration or manual cleanup is required. Alert rules and custom places are optional and start empty.
+Existing enrolled members, settings, trips, places, alerts, routing/alert options and map configuration are preserved. v0.5.0 adds additive safety events, playback/export actions and optional routing fields. No data reset or manual migration is required. Safety Center starts disabled until an administrator selects contacts and enables it. Extra optional history is capped and can be purged in the UI.
 
 ---
 
@@ -424,14 +464,15 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.2.4** | Movement-classification conflict handling, slow-traffic driving, route-confidence and sparse-GPS warnings, historical route selection fitting, non-overlapping map legend |
 | **0.3.0** | Smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation, speed validation and mobile attribution readability |
 | **0.3.1** | Location-health recovery fixes, independent per-place geofence membership, stronger immediate pre-delivery authorization, numeric validation, scheduled-alert downtime safeguards and alert UI polish |
-| 0.4.0 | Manual SOS, emergency contacts, advanced privacy controls, personal history deletion, audited notification delivery |
-| 0.5.0 | Optional OwnTracks integration, offline recovery where supported, experimental crash-detection research (never claimed without native sensor support) |
+| **0.5.0** | Safety Center, manual SOS/check-ins, trip playback and exports, optional OSRM/Valhalla routing, Companion diagnostics, trip alerts, map direction/fullscreen and dashboard summaries |
+| 0.4.0 | Superseded by the v0.5.0 Family Intelligence & Safety update |
+| 0.6.0 | Optional OwnTracks integration, offline recovery where supported, further analytics/performance work |
 | 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
 | 1.0.0 | Stable release, complete docs, HACS default catalog submission |
 
 ---
 
-## Known limitations (v0.3.1)
+## Known limitations (v0.5.0)
 
 - No SOS, crash detection or emergency contacts yet; those remain reserved for v0.4.0.
 - Notification “sent” means Home Assistant accepted the service call. It does not prove lock-screen display or device delivery.
@@ -449,7 +490,12 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 - If the Geocoded Location sensor is disabled or lacks structured attributes, xLab falls back to the sensor state or shows “Location name unavailable”.
 - Request Location Update is best-effort: Android/iOS may delay or ignore it, especially in the background.
 - Scheduled alerts are evaluated in the Home Assistant timezone. A device that is offline during the scheduled check may receive the notification after reconnecting only if the rule is still within its lateness/window limits.
-- Alert and place configuration is administrator-only. Viewers remain deny-by-default for alert history and recipient selection.
+- Alert, place, Safety Center and export configuration are administrator-only. Viewers remain deny-by-default for alert history, safety history, recipient selection and exports.
+- Actionable Companion notification support depends on platform/version and has not been physically validated on every Android/iOS release.
+- Safety acknowledgments from notification actions require the acting device to belong to an authorized safety contact.
+- Automatic crash detection is unsupported and disabled.
+- Routing quality depends entirely on the administrator-provided OSRM/Valhalla server.
+- Trip playback interpolates no coordinates: it steps through recorded route points only.
 - Schedules are evaluated in the Home Assistant timezone; timezone-daylight-saving changes are handled through Home Assistant utilities but have not been exhaustively validated on every platform.
 - External OpenFreeMap or self-hosted tile requests require explicit consent and may reveal the viewed map area to the provider. OpenFreeMap sees the requested vector tiles/viewport, but xLab never sends family names, device IDs or GPS history to the provider.
 - No crash detection; the UI explicitly marks it unsupported.

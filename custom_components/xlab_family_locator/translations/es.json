@@ -38,7 +38,11 @@
           "alert_include_place_names": "Incluir nombres de lugares en las notificaciones (sin coordenadas ni direcciones completas)",
           "alert_geofence_dwell_minutes": "Tiempo de permanencia para confirmar llegada o salida (minutos)",
           "alert_max_accuracy_meters": "Precisión GPS máxima para transiciones de geocerca (metros)",
-          "alert_history_retention_days": "Retención del historial de alertas"
+          "alert_history_retention_days": "Retención del historial de alertas",
+          "routing_provider": "Proveedor opcional de rutas por carretera",
+          "routing_url": "URL del endpoint del proveedor de rutas",
+          "routing_consent": "Permitir enviar coordenadas familiares al proveedor de rutas configurado",
+          "routing_timeout": "Tiempo máximo de solicitud de ruta (segundos)"
         }
       }
     },

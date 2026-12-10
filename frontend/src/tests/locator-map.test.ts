@@ -140,6 +140,10 @@ const settings: LocatorSettings = {
   alertGeofenceDwellMinutes: 2,
   alertMaxAccuracyMeters: 100,
   alertHistoryRetentionDays: 90,
+  routingProvider: 'disabled',
+  routingUrl: '',
+  routingConsent: false,
+  routingAvailable: false,
 };
 
 const member: FamilyMember = {
@@ -336,6 +340,8 @@ describe('xlab-locator-map lifecycle', () => {
       routeConfidence: 'low',
       routeConfidencePercent: 60,
       sparseGps: true,
+      stopMinutes: 3,
+      interrupted: false,
       startAddress: null,
       endAddress: null,
       lastUpdatedIso: '2026-01-01T00:15:00Z',

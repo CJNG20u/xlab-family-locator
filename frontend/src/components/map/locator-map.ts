@@ -18,6 +18,7 @@ import {
   type GeoJsonFeatureCollection,
 } from '@/components/map/amoledMapStyle';
 import type {
+  Coordinate,
   FamilyMember,
   LocatorSettings,
   SavedPlace,
@@ -66,6 +67,8 @@ export class XlabLocatorMap extends LitElement {
   @property({ attribute: false }) public members: FamilyMember[] = [];
   @property({ attribute: false }) public places: SavedPlace[] = [];
   @property({ attribute: false }) public trips: TripRecord[] = [];
+  @property({ attribute: false }) public playbackPosition: Coordinate | null = null;
+  @property({ attribute: false }) public estimatedRoute: Coordinate[] = [];
   @property({ attribute: false }) public settings!: LocatorSettings;
   @property({ attribute: false }) public selectedMemberId: string | null = null;
   @property({ attribute: false }) public selectedPlaceId: string | null = null;
@@ -87,6 +90,7 @@ export class XlabLocatorMap extends LitElement {
   private resizeObserver: ResizeObserver | null = null;
   private markers: Marker[] = [];
   private pickMarker: Marker | null = null;
+  private playbackMarker: Marker | null = null;
   private styleLoaded = false;
   private didInitialFit = false;
   private sourceKey = '';
@@ -154,6 +158,12 @@ export class XlabLocatorMap extends LitElement {
     }
 
     if (changed.has('showGeofences') || changed.has('showAccuracy') || changed.has('trips')) {
+      this.syncOverlays();
+    }
+    if (changed.has('playbackPosition')) {
+      this.syncPlaybackMarker();
+    }
+    if (changed.has('estimatedRoute')) {
       this.syncOverlays();
     }
 
@@ -361,6 +371,8 @@ export class XlabLocatorMap extends LitElement {
     for (const marker of this.markers) marker.remove();
     this.pickMarker?.remove();
     this.pickMarker = null;
+    this.playbackMarker?.remove();
+    this.playbackMarker = null;
     this.markers = [];
   }
 
@@ -472,6 +484,30 @@ export class XlabLocatorMap extends LitElement {
         'white-space:nowrap',
       ].join(';');
 
+      const heading = member.location.heading;
+      if (heading !== null && heading !== undefined) {
+        const arrow = document.createElement('div');
+        arrow.textContent = '▲';
+        arrow.style.cssText = [
+          'position:absolute',
+          'right:-7px',
+          'top:-7px',
+          'width:18px',
+          'height:18px',
+          'display:flex',
+          'align-items:center',
+          'justify-content:center',
+          'border-radius:9999px',
+          'background:#06B6D4',
+          'color:#020305',
+          'font-size:10px',
+          'line-height:1',
+          `transform:rotate(${heading}deg)`,
+          'box-shadow:0 0 0 2px rgba(2,3,5,0.9)',
+          'pointer-events:none',
+        ].join(';');
+        outer.appendChild(arrow);
+      }
       wrapper.appendChild(outer);
       wrapper.appendChild(label);
       const marker = new Marker({ element: wrapper, anchor: 'center' })
@@ -624,6 +660,20 @@ export class XlabLocatorMap extends LitElement {
     }
   }
 
+  private syncPlaybackMarker(): void {
+    const map = this.map;
+    if (!map) return;
+    this.playbackMarker?.remove();
+    this.playbackMarker = null;
+    if (!this.playbackPosition) return;
+    const dot = document.createElement('div');
+    dot.style.cssText =
+      'width:16px;height:16px;border-radius:9999px;background:#22D3EE;border:3px solid #020305;box-shadow:0 0 0 5px rgba(34,211,238,0.25),0 0 18px rgba(34,211,238,0.7);';
+    this.playbackMarker = new Marker({ element: dot, anchor: 'center' })
+      .setLngLat(this.playbackPosition)
+      .addTo(map);
+  }
+
   private syncOverlays(): void {
     const map = this.map;
     if (!map || !this.styleLoaded) return;
@@ -633,6 +683,22 @@ export class XlabLocatorMap extends LitElement {
     this.upsertSource(map, 'xlab-routes-recorded', this.routeGeoJson());
     this.upsertSource(map, 'xlab-routes-estimated', this.routeGapGeoJson());
     this.upsertSource(map, 'xlab-route-points', this.routePointsGeoJson());
+    this.upsertSource(map, 'xlab-estimated-road-route', {
+      type: 'FeatureCollection',
+      features:
+        this.estimatedRoute.length >= 2
+          ? [
+              {
+                type: 'Feature' as const,
+                properties: {},
+                geometry: {
+                  type: 'LineString' as const,
+                  coordinates: this.estimatedRoute,
+                },
+              },
+            ]
+          : [],
+    });
     this.upsertSource(map, 'xlab-route-endpoints', this.routeEndpointsGeoJson());
 
     if (!map.getLayer('xlab-accuracy-fill')) {
@@ -708,6 +774,20 @@ export class XlabLocatorMap extends LitElement {
           'line-width': 3,
           'line-opacity': 0.85,
           'line-dasharray': [2, 2.5],
+        },
+      });
+    }
+    if (!map.getLayer('xlab-estimated-road-route-line')) {
+      map.addLayer({
+        id: 'xlab-estimated-road-route-line',
+        type: 'line',
+        source: 'xlab-estimated-road-route',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#A78BFA',
+          'line-width': 4,
+          'line-opacity': 0.9,
+          'line-dasharray': [1.5, 1.5],
         },
       });
     }

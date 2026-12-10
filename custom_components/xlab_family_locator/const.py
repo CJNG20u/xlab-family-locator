@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.3.1"
+VERSION: Final = "0.5.0"
 
 # Storage
 STORAGE_VERSION: Final = 1
@@ -38,6 +38,10 @@ CONF_ALERT_INCLUDE_PLACE_NAMES: Final = "alert_include_place_names"
 CONF_ALERT_GEOFENCE_DWELL_MINUTES: Final = "alert_geofence_dwell_minutes"
 CONF_ALERT_MAX_ACCURACY_METERS: Final = "alert_max_accuracy_meters"
 CONF_ALERT_HISTORY_RETENTION_DAYS: Final = "alert_history_retention_days"
+CONF_ROUTING_PROVIDER: Final = "routing_provider"
+CONF_ROUTING_URL: Final = "routing_url"
+CONF_ROUTING_CONSENT: Final = "routing_consent"
+CONF_ROUTING_TIMEOUT: Final = "routing_timeout"
 
 DEFAULT_STALE_AFTER_MINUTES: Final = 15
 MIN_STALE_AFTER_MINUTES: Final = 1
@@ -79,12 +83,31 @@ DEFAULT_ALERT_INCLUDE_PLACE_NAMES: Final = True
 DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES: Final = 2
 DEFAULT_ALERT_MAX_ACCURACY_METERS: Final = 100
 DEFAULT_ALERT_HISTORY_RETENTION_DAYS: Final = 90
+ROUTING_PROVIDERS: Final = ("disabled", "osrm", "valhalla")
+DEFAULT_ROUTING_PROVIDER: Final = "disabled"
+DEFAULT_ROUTING_URL: Final = ""
+DEFAULT_ROUTING_CONSENT: Final = False
+DEFAULT_ROUTING_TIMEOUT: Final = 10
+ROUTING_MIN_INTERVAL_SECONDS: Final = 5
+ROUTING_CACHE_SECONDS: Final = 120
 ALERT_GEOFENCE_DWELL_MINUTES_MIN: Final = 0
 ALERT_GEOFENCE_DWELL_MINUTES_MAX: Final = 30
 ALERT_ACCURACY_MIN_METERS: Final = 10
 ALERT_ACCURACY_MAX_METERS: Final = 1000
 ALERT_HISTORY_RETENTION_OPTIONS: Final = (30, 90, 180, 365)
 ALERT_HISTORY_MAX_ENTRIES: Final = 1000
+SAFETY_HISTORY_MAX_ENTRIES: Final = 500
+SAFETY_EVENT_TYPES: Final = (
+    "sos",
+    "checkin_ok",
+    "checkin_arrived",
+    "checkin_help",
+    "checkin_contact",
+)
+SAFETY_ACTION_PREFIX: Final = "XLAB_SAFETY_ACK_"
+DEFAULT_SAFETY_ENABLED: Final = False
+DEFAULT_SAFETY_INCLUDE_LOCATION: Final = True
+DEFAULT_SAFETY_CANCELLATION_SECONDS: Final = 10
 ALERT_TYPES: Final = (
     "arrival",
     "departure",
@@ -93,8 +116,23 @@ ALERT_TYPES: Final = (
     "low_battery",
     "location_unavailable",
     "location_restored",
+    "battery_recovered",
+    "charging_started",
+    "charging_stopped",
+    "speed_threshold",
+    "extended_stay",
+    "trip_started",
+    "trip_completed",
 )
-PLACE_ALERT_TYPES: Final = ("arrival", "departure", "scheduled_arrival", "scheduled_departure")
+PLACE_ALERT_TYPES: Final = (
+    "arrival",
+    "departure",
+    "scheduled_arrival",
+    "scheduled_departure",
+    "extended_stay",
+    "trip_started",
+    "trip_completed",
+)
 SCHEDULED_ALERT_TYPES: Final = ("scheduled_arrival", "scheduled_departure")
 WEEKDAYS: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 LOCATION_ALERT_TYPES: Final = ("location_unavailable", "location_restored")
@@ -139,6 +177,10 @@ DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_ALERT_GEOFENCE_DWELL_MINUTES: DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
     CONF_ALERT_MAX_ACCURACY_METERS: DEFAULT_ALERT_MAX_ACCURACY_METERS,
     CONF_ALERT_HISTORY_RETENTION_DAYS: DEFAULT_ALERT_HISTORY_RETENTION_DAYS,
+    CONF_ROUTING_PROVIDER: DEFAULT_ROUTING_PROVIDER,
+    CONF_ROUTING_URL: DEFAULT_ROUTING_URL,
+    CONF_ROUTING_CONSENT: DEFAULT_ROUTING_CONSENT,
+    CONF_ROUTING_TIMEOUT: DEFAULT_ROUTING_TIMEOUT,
 }
 
 # Stored settings
@@ -185,6 +227,8 @@ WS_MEMBER_REQUEST_LOCATION: Final = f"{DOMAIN}/members/request_location"
 WS_MEMBER_DIAGNOSTICS: Final = f"{DOMAIN}/members/diagnostics"
 WS_TRIPS_QUERY: Final = f"{DOMAIN}/trips/query"
 WS_TRIPS_PURGE: Final = f"{DOMAIN}/trips/purge"
+WS_TRIPS_REMOVE: Final = f"{DOMAIN}/trips/remove"
+WS_TRIPS_EXPORT: Final = f"{DOMAIN}/trips/export"
 WS_USERS_LIST: Final = f"{DOMAIN}/users/list"
 WS_PLACES_ADD: Final = f"{DOMAIN}/places/add"
 WS_PLACES_UPDATE: Final = f"{DOMAIN}/places/update"
@@ -197,8 +241,16 @@ WS_ALERTS_HISTORY: Final = f"{DOMAIN}/alerts/history"
 WS_ALERTS_HISTORY_CLEAR: Final = f"{DOMAIN}/alerts/history/clear"
 WS_ALERTS_TEST: Final = f"{DOMAIN}/alerts/test"
 WS_NOTIFICATION_TARGETS: Final = f"{DOMAIN}/notifications/targets"
+WS_SAFETY_STATUS: Final = f"{DOMAIN}/safety/status"
+WS_SAFETY_TRIGGER: Final = f"{DOMAIN}/safety/trigger"
+WS_SAFETY_ACK: Final = f"{DOMAIN}/safety/ack"
+WS_SAFETY_CANCEL: Final = f"{DOMAIN}/safety/cancel"
+WS_SAFETY_RESOLVE: Final = f"{DOMAIN}/safety/resolve"
+WS_SAFETY_HISTORY: Final = f"{DOMAIN}/safety/history"
+WS_SAFETY_SETTINGS_UPDATE: Final = f"{DOMAIN}/safety/settings/update"
+WS_ROUTING_ROUTE: Final = f"{DOMAIN}/routing/route"
 
-# Snapshot capability flags. Features that are not implemented in 0.3.1
+# Snapshot capability flags. Features that are not implemented in 0.5.0
 # must remain false so the frontend can disable them explicitly.
 CAPABILITIES: Final[dict[str, bool]] = {
     "liveLocations": True,
@@ -211,9 +263,9 @@ CAPABILITIES: Final[dict[str, bool]] = {
     "tripHistory": True,
     "savedPlaces": True,
     "alerts": True,
-    "safety": False,
+    "safety": True,
     "crashDetection": False,
-    "routing": False,
+    "routing": True,
     "geocoding": False,
     "notifications": True,
     "history": True,

@@ -18,6 +18,10 @@ import type {
   MemberDiagnostics,
   NotificationTarget,
   PlaceInput,
+  RoutingResult,
+  SafetyEventType,
+  SafetyHistoryResult,
+  SafetyStatus,
   SavedPlace,
   ScreenId,
   SmartAlert,
@@ -113,6 +117,10 @@ export class XlabFamilyLocatorPanel extends LitElement {
   // Live driving
   @state() public liveFollowEnabled = true;
   @state() public liveFocusNonce = 0;
+  @state() public mapFullscreen = false;
+  @state() public routingResult: RoutingResult | null = null;
+  @state() public routingLoading = false;
+  @state() public routingError: string | null = null;
 
   // Trips
   @state() public tripsDateFilter: 'today' | '24h' | '3d' | '7d' | 'custom' = '7d';
@@ -138,6 +146,13 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public tripsTotalDistancePartial = false;
   @state() public tripsTotalDuration = 0;
   @state() public tripsLimit = 50;
+  @state() public tripPlaybackId: string | null = null;
+  @state() public tripPlaybackIndex = 0;
+  @state() public tripPlaybackPlaying = false;
+  @state() public tripPlaybackSpeed = 1;
+  @state() public tripPlaybackPosition: [number, number] | null = null;
+  @state() public pendingDeleteTripId: string | null = null;
+  @state() public pendingDeleteVisibleTrips = false;
 
   // Places
   @state() public placesSelectedId: string | null = null;
@@ -169,6 +184,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public alertScheduledTime = '08:00';
   @state() public alertBatteryThreshold = 15;
   @state() public alertUnavailableMinutes = 30;
+  @state() public alertSpeedThreshold = 25;
+  @state() public alertStayMinutes = 60;
   @state() public alertDays: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   @state() public alertActiveStart = '';
   @state() public alertActiveEnd = '';
@@ -184,6 +201,15 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public pendingClearAlertHistory = false;
   @state() public notificationTargets: NotificationTarget[] = [];
   @state() public notificationTargetsLoading = false;
+
+  // Safety
+  @state() public safetyStatus: SafetyStatus | null = null;
+  @state() public safetyHistory: SafetyHistoryResult | null = null;
+  @state() public safetyLoading = false;
+  @state() public safetyError: string | null = null;
+  @state() public safetyMemberId = '';
+  @state() public safetyPendingSos = false;
+  @state() public safetyHistoryLoading = false;
 
   // Settings / enrollment
   @state() public addMemberOpen = false;
@@ -236,6 +262,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
   private unsubscribeStatus: (() => void) | null = null;
   private toastTimer: number | null = null;
   private requestTimers: number[] = [];
+  private tripPlaybackTimer: number | null = null;
   private lastHass: HomeAssistant | null = null;
 
   override disconnectedCallback(): void {
@@ -247,6 +274,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
     }
     for (const timer of this.requestTimers) window.clearTimeout(timer);
     this.requestTimers = [];
+    this.stopTripPlayback();
   }
 
   protected override willUpdate(changed: Map<string, unknown>): void {
@@ -381,6 +409,9 @@ export class XlabFamilyLocatorPanel extends LitElement {
     }
     if (screen === 'alerts') {
       void this.loadAlertHistory();
+    }
+    if (screen === 'safety') {
+      void this.loadSafety();
     }
     if (screen === 'settings') {
       void this.loadDiscovery();
@@ -520,6 +551,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.alertScheduledTime = alert?.scheduledTime ?? '08:00';
     this.alertBatteryThreshold = alert?.batteryThreshold ?? 15;
     this.alertUnavailableMinutes = alert?.unavailableMinutes ?? 30;
+    this.alertSpeedThreshold = alert?.speedThresholdMph ?? 25;
+    this.alertStayMinutes = alert?.stayMinutes ?? 60;
     this.alertDays = alert ? [...alert.days] : ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
     this.alertActiveStart = alert?.activeStart ?? '';
     this.alertActiveEnd = alert?.activeEnd ?? '';
@@ -552,6 +585,10 @@ export class XlabFamilyLocatorPanel extends LitElement {
       unavailable_minutes: locationTypes.includes(this.alertType)
         ? Number(this.alertUnavailableMinutes)
         : null,
+      speed_threshold_mph:
+        this.alertType === 'speed_threshold' ? Number(this.alertSpeedThreshold) : null,
+      stay_minutes:
+        this.alertType === 'extended_stay' ? Number(this.alertStayMinutes) : null,
       days: this.alertDays,
       active_start: this.alertActiveStart || null,
       active_end: this.alertActiveEnd || null,
@@ -744,6 +781,143 @@ export class XlabFamilyLocatorPanel extends LitElement {
     }
   }
 
+  private playbackTrip(): TripRecord | null {
+    return this.tripsData.find((trip) => trip.id === this.tripPlaybackId) ?? null;
+  }
+
+  public startTripPlayback(tripId: string): void {
+    const trip = this.tripsData.find((item) => item.id === tripId);
+    if (!trip || trip.routePoints.length === 0) return;
+    this.stopTripPlayback();
+    this.tripsSelectedId = tripId;
+    this.tripPlaybackId = tripId;
+    this.tripPlaybackIndex = 0;
+    this.tripPlaybackPosition = trip.routePoints[0] ?? null;
+    this.tripPlaybackPlaying = true;
+    this.tripsFocusNonce += 1;
+    this.scheduleTripPlayback();
+  }
+
+  public toggleTripPlayback(): void {
+    if (!this.tripPlaybackId) return;
+    this.tripPlaybackPlaying = !this.tripPlaybackPlaying;
+    if (this.tripPlaybackPlaying) this.scheduleTripPlayback();
+    else this.clearTripPlaybackTimer();
+  }
+
+  public stopTripPlayback(): void {
+    this.clearTripPlaybackTimer();
+    this.tripPlaybackId = null;
+    this.tripPlaybackPosition = null;
+    this.tripPlaybackPlaying = false;
+    this.tripPlaybackIndex = 0;
+  }
+
+  public seekTripPlayback(index: number): void {
+    const trip = this.playbackTrip();
+    if (!trip) return;
+    const clamped = Math.max(0, Math.min(index, trip.routePoints.length - 1));
+    this.tripPlaybackIndex = clamped;
+    this.tripPlaybackPosition = trip.routePoints[clamped] ?? null;
+  }
+
+  public setTripPlaybackSpeed(speed: number): void {
+    this.tripPlaybackSpeed = speed;
+    if (this.tripPlaybackPlaying) {
+      this.clearTripPlaybackTimer();
+      this.scheduleTripPlayback();
+    }
+  }
+
+  private clearTripPlaybackTimer(): void {
+    if (this.tripPlaybackTimer !== null) {
+      window.clearInterval(this.tripPlaybackTimer);
+      this.tripPlaybackTimer = null;
+    }
+  }
+
+  private scheduleTripPlayback(): void {
+    this.clearTripPlaybackTimer();
+    const trip = this.playbackTrip();
+    if (!trip) return;
+    const delay = Math.max(120, Math.round(900 / this.tripPlaybackSpeed));
+    this.tripPlaybackTimer = window.setInterval(() => {
+      const current = this.playbackTrip();
+      if (!current) {
+        this.stopTripPlayback();
+        return;
+      }
+      const next = this.tripPlaybackIndex + 1;
+      if (next >= current.routePoints.length) {
+        this.tripPlaybackIndex = Math.max(0, current.routePoints.length - 1);
+        this.tripPlaybackPosition =
+          current.routePoints[this.tripPlaybackIndex] ?? null;
+        this.tripPlaybackPlaying = false;
+        this.clearTripPlaybackTimer();
+        return;
+      }
+      this.seekTripPlayback(next);
+    }, delay);
+  }
+
+  public async removeTrip(tripId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      const result = await this.adapter.removeTrips([tripId]);
+      this.tripsData = this.tripsData.filter((trip) => trip.id !== tripId);
+      this.tripsTotal = Math.max(0, this.tripsTotal - result.removed);
+      if (this.tripsSelectedId === tripId) this.tripsSelectedId = null;
+      if (this.tripPlaybackId === tripId) this.stopTripPlayback();
+      this.pendingDeleteTripId = null;
+      this.showToast(`${result.removed} trip record(s) deleted`);
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async removeVisibleTrips(): Promise<void> {
+    if (!this.adapter) return;
+    const ids = this.tripsData.map((trip) => trip.id);
+    if (ids.length === 0) return;
+    try {
+      const result = await this.adapter.removeTrips(ids);
+      this.tripsData = [];
+      this.tripsTotal = Math.max(0, this.tripsTotal - result.removed);
+      this.tripsSelectedId = null;
+      this.tripsExpandedId = null;
+      this.pendingDeleteVisibleTrips = false;
+      this.stopTripPlayback();
+      this.showToast(`${result.removed} trip record(s) deleted`);
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async exportTrips(format: 'csv' | 'gpx'): Promise<void> {
+    if (!this.adapter) return;
+    const range = this.tripRange();
+    try {
+      const result = await this.adapter.exportTrips(
+        {
+          memberId: this.tripsMemberFilter === 'all' ? null : this.tripsMemberFilter,
+          start: range.start,
+          end: range.end,
+        },
+        format
+      );
+      const blob = new Blob([result.content], { type: result.mime });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = result.filename;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.showToast(`${result.tripCount} trip(s) exported locally`);
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
   public async loadUsers(): Promise<void> {
     if (!this.adapter || !this.snapshot?.viewer.canConfigure || this.usersLoading) return;
     if (this.haUsers.length > 0) return;
@@ -799,6 +973,30 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.selectedMemberId = memberId;
     this.liveFocusNonce += 1;
     this.screen = 'live_driving';
+  }
+
+  public async routeToPlace(memberId: string, placeId: string): Promise<void> {
+    if (!this.adapter) return;
+    this.routingLoading = true;
+    this.routingError = null;
+    try {
+      this.routingResult = await this.adapter.routeToPlace(memberId, placeId);
+    } catch (error) {
+      this.routingError = this.errorMessage(error);
+      this.routingResult = null;
+      this.showToast(this.routingError, 'error');
+    } finally {
+      this.routingLoading = false;
+    }
+  }
+
+  public clearRoute(): void {
+    this.routingResult = null;
+    this.routingError = null;
+  }
+
+  public toggleMapFullscreen(): void {
+    this.mapFullscreen = !this.mapFullscreen;
   }
 
   public selectMember(memberId: string): void {
@@ -891,6 +1089,107 @@ export class XlabFamilyLocatorPanel extends LitElement {
       await this.adapter.removeFamilyMember(memberId);
       this.pendingRemoveMemberId = null;
       this.showToast('Member removed');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async loadSafety(): Promise<void> {
+    if (!this.adapter || !this.snapshot?.viewer.canConfigure || this.safetyLoading) {
+      return;
+    }
+    this.safetyLoading = true;
+    this.safetyError = null;
+    if (!this.safetyMemberId && this.snapshot.members[0]) {
+      this.safetyMemberId = this.snapshot.members[0].id;
+    }
+    try {
+      const [status, history] = await Promise.all([
+        this.adapter.getSafetyStatus(),
+        this.adapter.querySafetyHistory(0, 50),
+      ]);
+      this.safetyStatus = status;
+      this.safetyHistory = history;
+    } catch (error) {
+      this.safetyError = this.errorMessage(error);
+    } finally {
+      this.safetyLoading = false;
+    }
+  }
+
+  public async updateSafetySettings(patch: {
+    enabled?: boolean;
+    contact_member_ids?: string[];
+    include_location?: boolean;
+    cancellation_seconds?: number;
+  }): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      this.safetyStatus = await this.adapter.updateSafetySettings(patch);
+      this.showToast('Safety settings updated');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public toggleSafetyContact(memberId: string): void {
+    const contacts = this.safetyStatus?.settings.contactMemberIds ?? [];
+    void this.updateSafetySettings({
+      contact_member_ids: contacts.includes(memberId)
+        ? contacts.filter((item) => item !== memberId)
+        : [...contacts, memberId],
+    });
+  }
+
+  public async triggerSafety(eventType: SafetyEventType, message = ''): Promise<void> {
+    if (!this.adapter || !this.safetyMemberId) return;
+    try {
+      const event = await this.adapter.triggerSafetyEvent(
+        eventType,
+        this.safetyMemberId,
+        message
+      );
+      this.safetyPendingSos = false;
+      this.showToast(
+        event.notificationResult === 'failed'
+          ? event.failureReason ?? 'Safety notification failed'
+          : `Safety event sent to service (${event.notificationResult})`,
+        event.notificationResult === 'failed' ? 'error' : 'success'
+      );
+      await this.loadSafety();
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async acknowledgeSafety(eventId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.acknowledgeSafetyEvent(eventId);
+      this.showToast('Safety alert acknowledged');
+      await this.loadSafety();
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async cancelSafety(eventId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.cancelSafetyEvent(eventId);
+      this.showToast('Safety event cancelled');
+      await this.loadSafety();
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async resolveSafety(eventId: string): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      await this.adapter.resolveSafetyEvent(eventId, 'Resolved from Safety Center');
+      this.showToast('Safety event resolved');
+      await this.loadSafety();
     } catch (error) {
       this.showToast(this.errorMessage(error), 'error');
     }
@@ -1232,6 +1531,32 @@ export class XlabFamilyLocatorPanel extends LitElement {
         ${this.header()}
         <main class="flex-1 min-h-0 overflow-hidden bg-black">${this.screenContent()}</main>
         ${this.mobileNav()}
+        ${this.mapFullscreen
+          ? html`<div class="fixed inset-0 z-[80] bg-black">
+              <xlab-locator-map
+                .members=${this.snapshot.members}
+                .places=${this.snapshot.places}
+                .trips=${this.snapshot.trips}
+                .settings=${this.snapshot.settings}
+                .selectedMemberId=${this.selectedMemberId}
+                .followMemberId=${this.liveFollowEnabled ? this.selectedMemberId : null}
+                .showGeofences=${this.snapshot.settings.showPlaceGeofences}
+                .showAccuracy=${this.snapshot.settings.showAccuracy}
+                .focusNonce=${this.liveFocusNonce}
+                .onSelectMember=${(memberId: string) => {
+                  this.selectedMemberId = memberId;
+                  this.liveFocusNonce += 1;
+                }}
+                .onUseOfflineMap=${this.snapshot.viewer.canConfigure
+                  ? () => void this.updateMapSource('amoled', false, '', '')
+                  : undefined}
+              ></xlab-locator-map>
+              <div class="absolute left-3 top-3 z-10 flex flex-wrap gap-2">
+                <button type="button" class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e12]/92 px-3 text-xs font-medium text-zinc-100 backdrop-blur-md" @click=${() => this.toggleMapFullscreen()}>${icon('X', { size: 14 })}<span>Close map</span></button>
+                <button type="button" class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0e12]/92 px-3 text-xs font-medium text-zinc-100 backdrop-blur-md" @click=${() => { this.mapFullscreen = false; this.focusOverview(this.selectedMemberId); }}>${icon('Compass', { size: 14 })}<span>Family</span></button>
+              </div>
+            </div>`
+          : nothing}
         ${this.toast
           ? html`<div class="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4">
               <div class="pointer-events-auto rounded-xl border px-4 py-2 text-xs font-medium shadow-2xl ${this

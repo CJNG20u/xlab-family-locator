@@ -1,0 +1,208 @@
+"""Optional administrator-configured road routing providers."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlparse
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .const import (
+    CONF_ROUTING_CONSENT,
+    CONF_ROUTING_PROVIDER,
+    CONF_ROUTING_TIMEOUT,
+    CONF_ROUTING_URL,
+    ROUTING_CACHE_SECONDS,
+    ROUTING_MIN_INTERVAL_SECONDS,
+)
+
+
+class RoutingUnavailable(Exception):
+    """Raised when routing is disabled, unavailable or not consented."""
+
+
+@dataclass(slots=True)
+class RoutingResult:
+    provider: str
+    distance_miles: float
+    duration_minutes: float
+    coordinates: list[list[float]]
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "provider": self.provider,
+            "distanceMiles": round(self.distance_miles, 2),
+            "durationMinutes": round(self.duration_minutes, 1),
+            "coordinates": self.coordinates,
+            "estimated": True,
+        }
+
+
+class RoutingManager:
+    """Small cached, rate-limited OSRM/Valhalla client."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self._cache: dict[tuple[Any, ...], tuple[float, RoutingResult]] = {}
+        self._last_request = 0.0
+
+    def status(self, options: dict[str, Any]) -> dict[str, Any]:
+        provider = str(options.get(CONF_ROUTING_PROVIDER, "disabled"))
+        url = str(options.get(CONF_ROUTING_URL, "")).strip()
+        consent = bool(options.get(CONF_ROUTING_CONSENT, False))
+        return {
+            "provider": provider,
+            "configured": provider != "disabled" and bool(url),
+            "consent": consent,
+            "available": provider != "disabled" and bool(url) and consent,
+            "url": url,
+        }
+
+    async def async_route(
+        self,
+        origin: tuple[float, float],
+        destination: tuple[float, float],
+        options: dict[str, Any],
+    ) -> RoutingResult:
+        status = self.status(options)
+        if not status["available"]:
+            raise RoutingUnavailable("Road routing is disabled or has not been explicitly enabled.")
+        provider = str(status["provider"])
+        url = _validate_url(str(status["url"]))
+        key = (
+            provider,
+            url,
+            round(origin[0], 4),
+            round(origin[1], 4),
+            round(destination[0], 4),
+            round(destination[1], 4),
+        )
+        cached = self._cache.get(key)
+        if cached and time.monotonic() - cached[0] < ROUTING_CACHE_SECONDS:
+            return cached[1]
+        if time.monotonic() - self._last_request < ROUTING_MIN_INTERVAL_SECONDS:
+            raise RoutingUnavailable("Routing requests are rate-limited. Try again shortly.")
+        self._last_request = time.monotonic()
+        request_seconds = int(options.get(CONF_ROUTING_TIMEOUT, 10))
+
+        try:
+            if provider == "osrm":
+                result = await self._osrm(url, origin, destination, request_seconds)
+            else:
+                result = await self._valhalla(url, origin, destination, request_seconds)
+        except (TimeoutError, OSError, ValueError) as err:
+            raise RoutingUnavailable(f"Routing provider failed: {err}") from err
+        self._cache[key] = (time.monotonic(), result)
+        return result
+
+    async def _osrm(
+        self,
+        base: str,
+        origin: tuple[float, float],
+        destination: tuple[float, float],
+        request_seconds: int,
+    ) -> RoutingResult:
+        endpoint = (
+            f"{base.rstrip('/')}/route/v1/driving/"
+            f"{origin[1]},{origin[0]};{destination[1]},{destination[0]}"
+            "?overview=full&geometries=geojson&steps=false"
+        )
+        session = async_get_clientsession(self.hass)
+        async with session.get(endpoint, timeout=request_seconds) as response:
+            response.raise_for_status()
+            data = await response.json()
+        route = (data.get("routes") or [None])[0]
+        if not isinstance(route, dict):
+            raise RoutingUnavailable("Routing provider returned no route")
+        return RoutingResult(
+            provider="osrm",
+            distance_miles=float(route.get("distance") or 0) / 1609.344,
+            duration_minutes=float(route.get("duration") or 0) / 60,
+            coordinates=[
+                [float(point[0]), float(point[1])]
+                for point in (route.get("geometry") or {}).get("coordinates") or []
+                if isinstance(point, (list, tuple)) and len(point) >= 2
+            ],
+        )
+
+    async def _valhalla(
+        self,
+        base: str,
+        origin: tuple[float, float],
+        destination: tuple[float, float],
+        request_seconds: int,
+    ) -> RoutingResult:
+        endpoint = f"{base.rstrip('/')}/route"
+        payload = {
+            "locations": [
+                {"lat": origin[0], "lon": origin[1]},
+                {"lat": destination[0], "lon": destination[1]},
+            ],
+            "costing": "auto",
+            "directions_options": {"units": "miles"},
+        }
+        session = async_get_clientsession(self.hass)
+        async with session.post(endpoint, json=payload, timeout=request_seconds) as response:
+            response.raise_for_status()
+            data = await response.json()
+        trip = data.get("trip")
+        if not isinstance(trip, dict):
+            raise RoutingUnavailable("Routing provider returned no trip")
+        summary = trip.get("summary") or {}
+        distance_miles = float(summary.get("length") or 0)
+        if str(payload["directions_options"]["units"]) == "miles":
+            pass
+        coordinates: list[list[float]] = []
+        for leg in trip.get("legs") or []:
+            geometry = leg.get("geometry")
+            if isinstance(geometry, str):
+                coordinates.extend(_decode_polyline(geometry))
+        return RoutingResult(
+            provider="valhalla",
+            distance_miles=distance_miles,
+            duration_minutes=float(summary.get("time") or 0) / 60,
+            coordinates=coordinates,
+        )
+
+
+def _validate_url(value: str) -> str:
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise RoutingUnavailable("Routing URL must be an http(s) URL")
+    if parsed.username or parsed.password:
+        raise RoutingUnavailable("Credentials must not be embedded in the routing URL")
+    return value
+
+
+def _decode_polyline(value: str) -> list[list[float]]:
+    """Decode a Valhalla precision-6 polyline to [lng, lat] coordinates."""
+    index = 0
+    lat = 0
+    lng = 0
+    coordinates: list[list[float]] = []
+    while index < len(value):
+        shift = 0
+        result = 0
+        while True:
+            byte = ord(value[index]) - 63
+            index += 1
+            result |= (byte & 0x1F) << shift
+            shift += 5
+            if byte < 0x20:
+                break
+        lat += ~(result >> 1) if result & 1 else result >> 1
+        shift = 0
+        result = 0
+        while True:
+            byte = ord(value[index]) - 63
+            index += 1
+            result |= (byte & 0x1F) << shift
+            shift += 5
+            if byte < 0x20:
+                break
+        lng += ~(result >> 1) if result & 1 else result >> 1
+        coordinates.append([lng / 1e6, lat / 1e6])
+    return coordinates

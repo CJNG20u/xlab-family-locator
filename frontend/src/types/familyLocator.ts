@@ -177,6 +177,8 @@ export interface TripRecord {
   routeConfidence: 'high' | 'medium' | 'low' | 'unavailable';
   routeConfidencePercent: number;
   sparseGps: boolean;
+  stopMinutes: number;
+  interrupted: boolean;
   startAddress: string | null;
   endAddress: string | null;
   lastUpdatedIso: string;
@@ -196,6 +198,17 @@ export interface MemberDiagnostics {
   nativeSpeedAvailable: boolean;
   activityAvailable: boolean;
   geocodedLocationAvailable: boolean;
+  platform: 'android' | 'ios' | 'other';
+  deviceModel: string;
+  trackerEntityId: string;
+  notificationAvailable: boolean;
+  notificationTargetReason: string | null;
+  locationSource: string;
+  directionDegrees: number | null;
+  freshness: SignalQuality;
+  capabilities: Array<{ key: string; label: string; available: boolean }>;
+  missingCapabilities: string[];
+  recommendedSettings: string[];
   acceptedSamples: number;
   rejectedSamples: number;
   rejectionReasons: Record<string, number>;
@@ -215,7 +228,14 @@ export type AlertTriggerType =
   | 'scheduled_departure'
   | 'low_battery'
   | 'location_unavailable'
-  | 'location_restored';
+  | 'location_restored'
+  | 'battery_recovered'
+  | 'charging_started'
+  | 'charging_stopped'
+  | 'speed_threshold'
+  | 'extended_stay'
+  | 'trip_started'
+  | 'trip_completed';
 
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
@@ -229,6 +249,8 @@ export interface SmartAlert {
   scheduledTime: string | null;
   batteryThreshold: number | null;
   unavailableMinutes: number | null;
+  speedThresholdMph: number | null;
+  stayMinutes: number | null;
   days: Weekday[];
   activeStart: string | null;
   activeEnd: string | null;
@@ -250,6 +272,8 @@ export interface AlertInput {
   scheduled_time?: string | null;
   battery_threshold?: number | null;
   unavailable_minutes?: number | null;
+  speed_threshold_mph?: number | null;
+  stay_minutes?: number | null;
   days: Weekday[];
   active_start?: string | null;
   active_end?: string | null;
@@ -325,6 +349,56 @@ export interface EmergencyIncident {
   note: string;
 }
 
+export type SafetyEventType =
+  | 'sos'
+  | 'checkin_ok'
+  | 'checkin_arrived'
+  | 'checkin_help'
+  | 'checkin_contact';
+
+export interface SafetyEvent {
+  id: string;
+  eventType: SafetyEventType;
+  memberId: string;
+  createdAtIso: string;
+  status: 'active' | 'acknowledged' | 'resolved' | 'cancelled';
+  message: string;
+  locationLabel: string | null;
+  locationAgeMinutes: number | null;
+  accuracyMeters: number | null;
+  batteryPercent: number | null;
+  notificationResult: string;
+  failureReason: string | null;
+  acknowledgedBy: string[];
+  acknowledgedAtIso: string | null;
+  resolvedAtIso: string | null;
+  resolvedBy: string | null;
+  resolutionNote: string | null;
+}
+
+export interface SafetyStatus {
+  enabled: boolean;
+  settings: {
+    enabled: boolean;
+    contactMemberIds: string[];
+    includeLocation: boolean;
+    cancellationSeconds: number;
+  };
+  activeEvents: SafetyEvent[];
+  stats: {
+    active: number;
+    acknowledged: number;
+    resolved: number;
+  };
+}
+
+export interface SafetyHistoryResult {
+  events: SafetyEvent[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
 export interface SafetyConfig {
   sosEnabled: boolean;
   crashDetectionExperimental: boolean;
@@ -367,6 +441,10 @@ export interface LocatorSettings {
   alertGeofenceDwellMinutes: number;
   alertMaxAccuracyMeters: number;
   alertHistoryRetentionDays: number;
+  routingProvider: 'disabled' | 'osrm' | 'valhalla';
+  routingUrl: string;
+  routingConsent: boolean;
+  routingAvailable: boolean;
 }
 
 export interface Capabilities {
@@ -547,6 +625,24 @@ export interface TripHistoryResult {
   source: 'recorder' | 'integration_store';
 }
 
+export interface RoutingResult {
+  provider: 'osrm' | 'valhalla';
+  distanceMiles: number;
+  durationMinutes: number;
+  coordinates: Coordinate[];
+  estimated: true;
+  memberId: string;
+  placeId: string;
+  placeName: string;
+}
+
+export interface TripExportResult {
+  filename: string;
+  mime: string;
+  content: string;
+  tripCount: number;
+}
+
 export interface HaUser {
   id: string;
   name: string;
@@ -569,6 +665,9 @@ export interface FamilyLocatorAdapter {
   requestLocationUpdate(memberId: string): Promise<LocationRequestResult>;
   queryTrips(query: TripHistoryQuery): Promise<TripHistoryResult>;
   purgeMemberTrips(memberId: string): Promise<{ removed: number }>;
+  removeTrips(tripIds: string[]): Promise<{ removed: number }>;
+  exportTrips(query: TripHistoryQuery, format: 'csv' | 'gpx'): Promise<TripExportResult>;
+  routeToPlace(memberId: string, placeId: string): Promise<RoutingResult>;
   listUsers(): Promise<HaUser[]>;
   getMemberDiagnostics(memberId: string): Promise<MemberDiagnostics>;
   addPlace(input: PlaceInput): Promise<SavedPlace>;
@@ -588,6 +687,22 @@ export interface FamilyLocatorAdapter {
     failureReasons: string[];
   }>;
   listNotificationTargets(): Promise<NotificationTarget[]>;
+  getSafetyStatus(): Promise<SafetyStatus>;
+  triggerSafetyEvent(
+    eventType: SafetyEventType,
+    memberId: string,
+    message?: string
+  ): Promise<SafetyEvent>;
+  acknowledgeSafetyEvent(eventId: string): Promise<SafetyEvent>;
+  cancelSafetyEvent(eventId: string): Promise<SafetyEvent>;
+  resolveSafetyEvent(eventId: string, note?: string): Promise<SafetyEvent>;
+  querySafetyHistory(offset?: number, limit?: number): Promise<SafetyHistoryResult>;
+  updateSafetySettings(patch: {
+    enabled?: boolean;
+    contact_member_ids?: string[];
+    include_location?: boolean;
+    cancellation_seconds?: number;
+  }): Promise<SafetyStatus>;
   updateMemberHistory(
     memberId: string,
     patch: { history_shared?: boolean; history_user_id?: string | null }

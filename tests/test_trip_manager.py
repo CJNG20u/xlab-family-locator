@@ -247,3 +247,35 @@ def test_history_payload_aggregates_available_and_partial_distances() -> None:
     assert payload["totalEstimatedDistanceMiles"] == 1.6
     assert payload["totalDistanceAvailable"] is True
     assert payload["totalDistancePartial"] is True
+
+
+def test_trip_export_csv_and_gpx_are_local_and_auditable() -> None:
+    from custom_components.xlab_family_locator.models import MemberConfig
+    from custom_components.xlab_family_locator.trip_export import export_csv, export_gpx
+
+    member = MemberConfig(
+        id="member_1",
+        name="Test Person",
+        role="member",
+        platform="android",
+        device_model="Test Phone",
+        tracker_entity_id="device_tracker.phone",
+    )
+    trip = make_trip()
+    csv_text = export_csv([trip], [member])
+    assert "recorded_distance_miles" in csv_text
+    assert "Test Person" in csv_text
+    assert "-122.6" not in csv_text
+    gpx_text = export_gpx([trip], [member])
+    assert "<gpx" in gpx_text
+    assert 'lat="45.5"' in gpx_text
+    assert 'lon="-122.6"' in gpx_text
+
+
+async def test_remove_trips_deletes_only_selected_records(hass: HomeAssistant) -> None:
+    manager = TripManager(hass, TripStore(hass, "remove_trips"))
+    first = make_trip("member_1")
+    second = make_trip("member_2")
+    manager.store.trips.extend([first, second])
+    assert manager.remove_trips({first.id}) == 1
+    assert [trip.id for trip in manager.store.trips] == [second.id]

@@ -45,6 +45,10 @@ custom_components/xlab_family_locator/
   alerts.py                Alert/place models + schedule validation
   alert_store.py           Alert rules, places, runtime state and history
   alert_manager.py         Geofence, schedule, battery, health and notification engine
+  safety.py                Manual safety event models
+  safety_manager.py        SOS/check-in, acknowledgment and safety history
+  routing.py               Optional OSRM/Valhalla routing client
+  trip_export.py           Authorized CSV/GPX trip export
   websocket_api.py         Authenticated WebSocket commands
   config_flow.py           Graphical setup + options flow
   panel.py                 Static assets + sidebar panel registration
@@ -123,6 +127,9 @@ All commands are namespaced `xlab_family_locator/*`.
 | `alerts/history`, `alerts/history/clear` | admin | View or clear bounded alert history |
 | `alerts/test` | admin | Best-effort notification test |
 | `notifications/targets` | admin | List enrolled Companion recipients |
+| `safety/*` | admin | SOS/check-ins, acknowledgments, resolution and safety history |
+| `routing/route` | viewer | Explicitly enabled optional road routing |
+| `trips/remove`, `trips/export` | admin | Delete or locally export trip history |
 
 - Commands are registered in `async_setup`.
 - Every handler resolves the loaded data object and fails closed with `not_found` after unload.
@@ -184,6 +191,10 @@ These are release blockers, not suggestions.
 23. **Never accept arbitrary notification service names from clients.** Resolve only official Companion notify targets for enrolled recipients.
 24. **Do not claim confirmed delivery.** Record service acceptance, partial failure or failure. Never call it delivered without device evidence.
 25. **Never include GPS coordinates or full street addresses in notifications.** Place names are optional through the privacy setting.
+26. **Safety Center is administrator-only and opt-in.** Validate contact recipients, consent and event state. Manual SOS never contacts emergency services automatically.
+27. **Safety notification actions require a valid event and an authorized contact device.** Reject replay and closed events.
+28. **External routing requires explicit administrator consent.** Never send coordinates silently. Reject credentialed URLs, rate-limit, cache and time out.
+29. **Never claim crash detection** unless validated native sensor support and testing exist. Keep it visibly unsupported.
 
 ---
 
@@ -245,6 +256,8 @@ These are release blockers, not suggestions.
 - Notification recipients are enrolled members with official Companion targets. Current member/recipient consent and sharing are re-read immediately before every send, including test notifications; pending sends stop on revocation. Notification history records requested/sent-to-service/partial/failed/skipped, never confirmed delivery.
 - Reject NaN/infinite values, invalid coordinates, radius, thresholds, cooldowns, grace periods and schedule formats server-side.
 - Alert history is bounded, local and never modifies Recorder.
+- Safety history is local, bounded and stores labels/ages/battery, not raw coordinates.
+- Routing is optional; estimated road routes must be visually distinct from recorded GPS.
 
 ---
 
@@ -357,6 +370,10 @@ Every release candidate must pass:
 - Historical trip selection propagates the selected route to the map and refits bounds.
 - Privacy-safe diagnostics contain no coordinates or addresses.
 - Alert/place CRUD authorization, validation and custom-place persistence.
+- Safety SOS/check-ins, acknowledgment replay prevention, contact authorization and history.
+- Routing disabled/consent/URL validation and provider failure handling.
+- Trip playback, deletion, CSV/GPX exports and duplicate-fix dwell protection.
+- Companion capability diagnostics and missing-sensor handling.
 - Arrival/departure hysteresis, drift, overlapping zones, stale/unavailable handling and restart baselining.
 - Scheduled weekday/timezone/midnight-window evaluation and once-per-occurrence behavior.
 - Battery threshold crossing/recovery/charging, notification cooldown and service failure history.
@@ -416,17 +433,26 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ---
 
-## 12. Version 0.3.x scope discipline
+## 12. Version 0.5.x scope discipline
 
-**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling, privacy-safe tracking diagnostics, evidence-weighted movement classification and route-confidence reporting, smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation and speed sanitization.
+**Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow/fullscreen, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, playback, deletion and CSV/GPX exports, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling, privacy-safe tracking diagnostics, Companion capability diagnostics, evidence-weighted movement classification and route-confidence reporting, smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation, speed sanitization, safety SOS/check-ins, local safety history, optional OSRM/Valhalla routing, dashboard summaries and mobile map improvements.
 
-**Explicitly not implemented:** routing/ETA, SOS, emergency contacts, crash detection, continuous GPS recording, Recorder purge, personal history deletion, per-screen viewer permissions, OwnTracks, offline recovery.
+**Explicitly not implemented:** automatic crash detection, continuous GPS recording, Recorder purge, per-screen viewer permissions, OwnTracks, offline recovery, participant-user-linked safety authorization.
 
-Do not expand beyond v0.3.x in this release line. Do not simulate unfinished features.
+Do not expand beyond v0.5.x in this release line. Do not simulate unfinished features.
 
 ---
 
 ## 13. Roadmap
+
+### v0.5.0 — implemented
+- Safety Center with manual SOS and voluntary check-ins.
+- Actionable safety acknowledgments and local safety history.
+- Trip playback, deletion and CSV/GPX export.
+- Optional OSRM/Valhalla routing with explicit consent.
+- Companion capability diagnostics and map fullscreen/direction.
+- Expanded alert types and dashboard summaries.
+- Crash detection remains unsupported and documented.
 
 ### v0.3.1 — implemented
 - Location-health rearming, per-rule recovery state and true last-GPS stale duration.
@@ -463,17 +489,10 @@ Do not expand beyond v0.3.x in this release line. Do not simulate unfinished fea
 - Per-member trip-history permissions.
 - Integration-owned trip retention and purge.
 
-### v0.4.0
-- Manual SOS with explicit confirmation.
-- Emergency contacts.
-- Advanced privacy controls and per-member permissions.
-- Personal history deletion.
-- Audited notification delivery.
-
-### v0.5.0
-- Optional OwnTracks integration.
+### v0.6.0
+- Optional OwnTracks integration where explicitly enabled.
 - Offline location recovery where platform support exists.
-- Research experimental crash detection. Never claim reliable crash detection without native sensor support and validated testing.
+- Advanced participant-user-linked authorization and personal history deletion.
 
 ### v0.9.0
 - Security audit.

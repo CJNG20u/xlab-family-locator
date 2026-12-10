@@ -14,6 +14,7 @@ from .const import (
     MAP_SOURCES,
     PLATFORMS,
     ROLES,
+    SAFETY_EVENT_TYPES,
     TRIP_QUERY_DEFAULT_LIMIT,
     TRIP_QUERY_MAX_LIMIT,
     UNIT_SYSTEMS,
@@ -37,10 +38,20 @@ from .const import (
     WS_PLACES_ADD,
     WS_PLACES_REMOVE,
     WS_PLACES_UPDATE,
+    WS_ROUTING_ROUTE,
+    WS_SAFETY_ACK,
+    WS_SAFETY_CANCEL,
+    WS_SAFETY_HISTORY,
+    WS_SAFETY_RESOLVE,
+    WS_SAFETY_SETTINGS_UPDATE,
+    WS_SAFETY_STATUS,
+    WS_SAFETY_TRIGGER,
     WS_SETTINGS_UPDATE,
     WS_SUBSCRIBE,
+    WS_TRIPS_EXPORT,
     WS_TRIPS_PURGE,
     WS_TRIPS_QUERY,
+    WS_TRIPS_REMOVE,
     WS_USERS_LIST,
 )
 from .coordinator import (
@@ -50,6 +61,8 @@ from .coordinator import (
 )
 from .discovery import discover_entities_payload
 from .models import MemberValidationError
+from .routing import RoutingUnavailable
+from .safety import SafetyValidationError
 
 
 def _send_not_loaded(connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -394,6 +407,69 @@ async def websocket_settings_update(
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
     connection.send_result(msg["id"], {"updated": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_TRIPS_REMOVE,
+        vol.Required("trip_ids"): [str],
+    }
+)
+@websocket_api.async_response
+async def websocket_trips_remove(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete selected integration-owned trip records."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    removed = await data.async_remove_trips(msg["trip_ids"])
+    connection.send_result(msg["id"], {"removed": removed})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_TRIPS_EXPORT,
+        vol.Optional("member_id"): vol.Any(None, str),
+        vol.Required("start"): str,
+        vol.Required("end"): str,
+        vol.Required("format"): vol.In(("csv", "gpx")),
+    }
+)
+@websocket_api.async_response
+async def websocket_trips_export(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Export authorized trip history locally without uploading it."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        start = _parse_iso(msg["start"])
+        end = _parse_iso(msg["end"])
+    except ValueError:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_INVALID_FORMAT, "Invalid export date range"
+        )
+        return
+    try:
+        result = await data.async_export_trips(
+            connection.user,
+            member_id=msg.get("member_id"),
+            start=start,
+            end=end,
+            fmt=msg["format"],
+        )
+    except PermissionError:
+        _send_unauthorized(connection, msg)
+        return
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.require_admin
@@ -760,6 +836,233 @@ async def websocket_notification_targets(
 @callback
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): WS_ROUTING_ROUTE,
+        vol.Required("member_id"): str,
+        vol.Required("place_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_routing_route(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return an explicitly enabled estimated road route."""
+    data = _get_data(hass, connection, msg)
+    if data is None:
+        return
+    try:
+        result = await data.async_route_to_place(connection.user, msg["member_id"], msg["place_id"])
+    except PermissionError:
+        _send_unauthorized(connection, msg)
+        return
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Member or place not found")
+        return
+    except RoutingUnavailable as err:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_SAFETY_STATUS})
+@websocket_api.async_response
+async def websocket_safety_status(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return Safety Center settings and active events."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    connection.send_result(msg["id"], data.safety_manager.status_payload())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SAFETY_TRIGGER,
+        vol.Required("event_type"): vol.In(SAFETY_EVENT_TYPES),
+        vol.Required("member_id"): str,
+        vol.Optional("message", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_safety_trigger(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Trigger a manual SOS or voluntary check-in."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        result = await data.safety_manager.async_trigger(
+            msg["event_type"],
+            msg["member_id"],
+            msg["message"],
+            data.store.members,
+            data.options,
+        )
+    except SafetyValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"event": result})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SAFETY_ACK,
+        vol.Required("event_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_safety_ack(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Acknowledge a safety event from the authenticated administrator."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        event = await data.safety_manager.async_acknowledge(msg["event_id"], connection.user.id)
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Safety event not found")
+        return
+    except SafetyValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"event": event.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SAFETY_CANCEL,
+        vol.Required("event_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_safety_cancel(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Cancel an active safety event."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        event = await data.safety_manager.async_cancel(msg["event_id"], connection.user.id)
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Safety event not found")
+        return
+    except SafetyValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"event": event.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SAFETY_RESOLVE,
+        vol.Required("event_id"): str,
+        vol.Optional("note", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_safety_resolve(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Resolve an active safety event."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        event = await data.safety_manager.async_resolve(
+            msg["event_id"], connection.user.id, msg["note"]
+        )
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Safety event not found")
+        return
+    except SafetyValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], {"event": event.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SAFETY_HISTORY,
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=100)),
+    }
+)
+@websocket_api.async_response
+async def websocket_safety_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return bounded safety history."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    connection.send_result(
+        msg["id"],
+        data.safety_manager.history_payload(msg["offset"], msg["limit"]),
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SAFETY_SETTINGS_UPDATE,
+        vol.Optional("enabled"): bool,
+        vol.Optional("contact_member_ids"): [str],
+        vol.Optional("include_location"): bool,
+        vol.Optional("cancellation_seconds"): int,
+    }
+)
+@websocket_api.async_response
+async def websocket_safety_settings_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Update Safety Center settings."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        result = await data.safety_manager.async_update_settings(
+            {key: value for key, value in msg.items() if key not in ("id", "type")},
+            data.store.members,
+        )
+    except SafetyValidationError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    data.async_notify()
+    connection.send_result(msg["id"], result)
+
+
+@callback
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): WS_TRIPS_QUERY,
         vol.Optional("member_id"): vol.Any(None, str),
         vol.Required("start"): str,
@@ -881,8 +1184,18 @@ COMMANDS = (
     websocket_alert_history_clear,
     websocket_alert_test,
     websocket_notification_targets,
+    websocket_routing_route,
+    websocket_safety_status,
+    websocket_safety_trigger,
+    websocket_safety_ack,
+    websocket_safety_cancel,
+    websocket_safety_resolve,
+    websocket_safety_history,
+    websocket_safety_settings_update,
     websocket_trips_query,
     websocket_trips_purge,
+    websocket_trips_remove,
+    websocket_trips_export,
     websocket_users_list,
 )
 

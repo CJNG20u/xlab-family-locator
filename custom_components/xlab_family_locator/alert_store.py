@@ -10,7 +10,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .alerts import AlertEvent, AlertRule, AlertValidationError, CustomPlace
-from .const import ALERT_HISTORY_MAX_ENTRIES, STORAGE_KEY, STORAGE_VERSION
+from .const import (
+    ALERT_HISTORY_MAX_ENTRIES,
+    DEFAULT_SAFETY_CANCELLATION_SECONDS,
+    DEFAULT_SAFETY_ENABLED,
+    DEFAULT_SAFETY_INCLUDE_LOCATION,
+    SAFETY_HISTORY_MAX_ENTRIES,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
+from .safety import SafetyEvent, SafetyValidationError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +36,13 @@ class AlertStore:
         self.places: list[CustomPlace] = []
         self.alerts: list[AlertRule] = []
         self.history: list[AlertEvent] = []
+        self.safety_events: list[SafetyEvent] = []
+        self.safety_settings: dict[str, Any] = {
+            "enabled": DEFAULT_SAFETY_ENABLED,
+            "contact_member_ids": [],
+            "include_location": DEFAULT_SAFETY_INCLUDE_LOCATION,
+            "cancellation_seconds": DEFAULT_SAFETY_CANCELLATION_SECONDS,
+        }
         self.runtime: dict[str, Any] = {
             "zone_state": {},
             "rule_state": {},
@@ -58,6 +74,17 @@ class AlertStore:
             if not isinstance(raw, dict):
                 continue
             self.history.append(AlertEvent.from_dict(raw))
+        self.safety_events = []
+        for raw in data.get("safety_events") or []:
+            if not isinstance(raw, dict):
+                continue
+            try:
+                self.safety_events.append(SafetyEvent.from_dict(raw))
+            except SafetyValidationError:
+                _LOGGER.warning("Ignoring invalid stored safety event")
+        safety_settings = data.get("safety_settings")
+        if isinstance(safety_settings, dict):
+            self.safety_settings.update(safety_settings)
         runtime = data.get("runtime")
         if isinstance(runtime, dict):
             for key in ("zone_state", "rule_state", "member_health"):
@@ -71,6 +98,8 @@ class AlertStore:
             "places": [place.to_dict() for place in self.places],
             "alerts": [alert.to_dict() for alert in self.alerts],
             "history": [event.to_dict() for event in self.history],
+            "safety_events": [event.to_dict() for event in self.safety_events],
+            "safety_settings": self.safety_settings,
             "runtime": self.runtime,
         }
 
@@ -137,6 +166,32 @@ class AlertStore:
         count = len(self.history)
         self.history = []
         return count
+
+    def add_safety_event(self, event: SafetyEvent) -> None:
+        self.safety_events.insert(0, event)
+        self.safety_events = self.safety_events[:SAFETY_HISTORY_MAX_ENTRIES]
+
+    def get_safety_event(self, event_id: str) -> SafetyEvent | None:
+        return next((event for event in self.safety_events if event.id == event_id), None)
+
+    def clear_safety_history(self) -> int:
+        count = len(self.safety_events)
+        self.safety_events = []
+        return count
+
+    def purge_safety_history(self, retention_days: int) -> None:
+        cutoff = datetime.now(UTC) - timedelta(days=max(1, retention_days))
+        kept: list[SafetyEvent] = []
+        for event in self.safety_events:
+            try:
+                occurred = datetime.fromisoformat(event.created_at)
+            except ValueError:
+                continue
+            if occurred.tzinfo is None:
+                occurred = occurred.replace(tzinfo=UTC)
+            if occurred >= cutoff:
+                kept.append(event)
+        self.safety_events = kept[:SAFETY_HISTORY_MAX_ENTRIES]
 
     def runtime_for_alert(self, alert_id: str) -> dict[str, Any]:
         state = self.runtime["rule_state"].get(alert_id)

@@ -50,6 +50,10 @@ function snapshot(): FamilyLocatorSnapshot {
       alertGeofenceDwellMinutes: 2,
       alertMaxAccuracyMeters: 100,
       alertHistoryRetentionDays: 90,
+      routingProvider: 'disabled',
+      routingUrl: '',
+      routingConsent: false,
+      routingAvailable: false,
     },
     capabilities: {
       liveLocations: true,

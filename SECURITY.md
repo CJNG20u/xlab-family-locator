@@ -6,6 +6,7 @@ xLab Family Locator handles sensitive family location data. Security reports are
 
 | Version | Supported |
 | :--- | :--- |
+| 0.5.x | ✅ Security fixes |
 | 0.3.x | ✅ Security fixes |
 | 0.2.x | ✅ Security fixes |
 | 0.1.x | ✅ Security fixes |
@@ -42,6 +43,8 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Member names, device mappings, consent records and trip-history permissions.
 - Integration-owned detected trip summaries and recorded route points.
 - Alert rules, custom places, notification recipients and bounded alert history.
+- Safety events, acknowledgments and safety history.
+- Optional routing configuration and cached estimated routes.
 - Home Assistant administrator credentials and session tokens.
 - Home Assistant entity state and Recorder history.
 
@@ -125,6 +128,9 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Viewers with history access can read the member’s full retained trip range; per-user retention or per-trip redaction is not implemented.
 - Partial routes may show dashed estimated connections between recorded points. They are not recorded GPS and are never used as evidence of a road path.
 - Tracking diagnostics cannot explain OS-level location suppression beyond reporting sparse updates and rejection reasons.
+- Safety notification delivery cannot be confirmed and is not a substitute for emergency services.
+- Native Companion actionable notifications and deep links are platform/version dependent.
+- Route quality depends on the administrator-provided OSRM/Valhalla server.
 - Native Companion push delivery cannot be confirmed by the integration. A successful service call only means Home Assistant accepted the request.
 - Android/iOS push infrastructure, OS notification permissions, do-not-disturb and battery settings can delay or suppress notifications.
 - Deep-link behaviour is platform-dependent and has not been physically validated for every Android/iOS release.

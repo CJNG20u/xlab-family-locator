@@ -25,7 +25,7 @@ async def test_setup_creates_data_and_snapshot(
     assert snapshot["capabilities"]["alerts"] is True
     assert snapshot["capabilities"]["savedPlaces"] is True
     assert snapshot["capabilities"]["notifications"] is True
-    assert snapshot["capabilities"]["safety"] is False
+    assert snapshot["capabilities"]["safety"] is True
     assert snapshot["settings"]["mapSource"] == "amoled"
     assert "xlab-family-locator" in hass.data[frontend.DATA_PANELS]
 

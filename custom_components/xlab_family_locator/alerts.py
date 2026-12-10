@@ -260,6 +260,8 @@ class AlertRule:
     scheduled_time: str | None = None
     battery_threshold: int | None = None
     unavailable_minutes: int | None = None
+    speed_threshold_mph: float | None = None
+    stay_minutes: int | None = None
     days: list[str] = field(default_factory=lambda: list(WEEKDAYS))
     active_start: str | None = None
     active_end: str | None = None
@@ -337,7 +339,9 @@ class AlertRule:
 
         battery_threshold: int | None = None
         unavailable_minutes: int | None = None
-        if alert_type == "low_battery":
+        speed_threshold_mph: float | None = None
+        stay_minutes: int | None = None
+        if alert_type in ("low_battery", "battery_recovered"):
             battery_threshold = _integer(
                 data.get("battery_threshold", 15), "battery_threshold", 1, 100
             )
@@ -348,6 +352,15 @@ class AlertRule:
                 5,
                 1440,
             )
+        if alert_type == "speed_threshold":
+            speed_threshold_mph = _number(
+                data.get("speed_threshold_mph", 25),
+                "speed_threshold_mph",
+                1,
+                140,
+            )
+        if alert_type == "extended_stay":
+            stay_minutes = _integer(data.get("stay_minutes", 60), "stay_minutes", 5, 1440)
 
         active_start = _time(data.get("active_start"), "active_start", required=False)
         active_end = _time(data.get("active_end"), "active_end", required=False)
@@ -369,6 +382,8 @@ class AlertRule:
             scheduled_time=scheduled_time,
             battery_threshold=battery_threshold,
             unavailable_minutes=unavailable_minutes,
+            speed_threshold_mph=speed_threshold_mph,
+            stay_minutes=stay_minutes,
             days=_days(data.get("days")),
             active_start=active_start,
             active_end=active_end,
@@ -415,6 +430,8 @@ class AlertRule:
             "scheduledTime": self.scheduled_time,
             "batteryThreshold": self.battery_threshold,
             "unavailableMinutes": self.unavailable_minutes,
+            "speedThresholdMph": self.speed_threshold_mph,
+            "stayMinutes": self.stay_minutes,
             "days": self.days,
             "activeStart": self.active_start,
             "activeEnd": self.active_end,

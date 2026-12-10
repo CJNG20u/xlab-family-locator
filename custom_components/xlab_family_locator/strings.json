@@ -38,7 +38,11 @@
           "alert_include_place_names": "Include place names in notifications (no coordinates or street addresses)",
           "alert_geofence_dwell_minutes": "Geofence dwell time before confirming arrival or departure (minutes)",
           "alert_max_accuracy_meters": "Maximum GPS accuracy for geofence transitions (meters)",
-          "alert_history_retention_days": "Alert history retention"
+          "alert_history_retention_days": "Alert history retention",
+          "routing_provider": "Optional road routing provider",
+          "routing_url": "Routing provider endpoint URL",
+          "routing_consent": "Allow sending family coordinates to the configured routing provider",
+          "routing_timeout": "Routing request timeout (seconds)"
         }
       }
     },

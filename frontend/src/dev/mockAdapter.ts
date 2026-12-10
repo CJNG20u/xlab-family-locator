@@ -22,6 +22,10 @@ import type {
   MapSourceUpdate,
   NotificationTarget,
   PlaceInput,
+  SafetyEvent,
+  SafetyEventType,
+  SafetyHistoryResult,
+  SafetyStatus,
   SavedPlace,
   SettingsUpdate,
   SmartAlert,
@@ -190,6 +194,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         routeConfidence: 'high',
         routeConfidencePercent: 92,
         sparseGps: false,
+        stopMinutes: 2,
+        interrupted: false,
         startAddress: '1 Demo Street',
         endAddress: null,
         lastUpdatedIso: now(),
@@ -227,6 +233,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         routeConfidence: 'low',
         routeConfidencePercent: 55,
         sparseGps: true,
+        stopMinutes: 4,
+        interrupted: false,
         startAddress: '1 Demo Street',
         endAddress: '2 Demo Street',
         lastUpdatedIso: new Date(Date.now() - 2.75 * 60 * 60000).toISOString(),
@@ -254,6 +262,8 @@ function baseSnapshot(): FamilyLocatorSnapshot {
         scheduledTime: null,
         batteryThreshold: null,
         unavailableMinutes: null,
+        speedThresholdMph: null,
+        stayMinutes: null,
         days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
         activeStart: null,
         activeEnd: null,
@@ -336,6 +346,10 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       alertGeofenceDwellMinutes: 2,
       alertMaxAccuracyMeters: 100,
       alertHistoryRetentionDays: 90,
+      routingProvider: 'disabled',
+      routingUrl: '',
+      routingConsent: false,
+      routingAvailable: false,
     },
     capabilities: {
       liveLocations: true,
@@ -359,13 +373,16 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.3.1-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.5.0-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
 export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
   readonly origin = 'demo' as const;
   private snapshot = baseSnapshot();
+  private safetyEvents: SafetyEvent[] = [];
+  private safetyEnabled = false;
+  private safetyContacts: string[] = [];
   private listeners = new Set<(snapshot: FamilyLocatorSnapshot) => void>();
   private timer: number | null = null;
   private step = 0;
@@ -597,6 +614,55 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     };
   }
 
+  async removeTrips(tripIds: string[]): Promise<{ removed: number }> {
+    const ids = new Set(tripIds);
+    const before = this.snapshot.trips.length;
+    this.snapshot.trips = this.snapshot.trips.filter((trip) => !ids.has(trip.id));
+    this.emit();
+    return { removed: before - this.snapshot.trips.length };
+  }
+
+  async routeToPlace(
+    memberId: string,
+    placeId: string
+  ): Promise<{
+    provider: 'osrm' | 'valhalla';
+    distanceMiles: number;
+    durationMinutes: number;
+    coordinates: Array<[number, number]>;
+    estimated: true;
+    memberId: string;
+    placeId: string;
+    placeName: string;
+  }> {
+    return {
+      provider: 'osrm',
+      distanceMiles: 3.4,
+      durationMinutes: 12,
+      coordinates: [
+        [0.0006, 0.0004],
+        [0.001, 0.0007],
+        [0.002, 0.0012],
+      ],
+      estimated: true,
+      memberId,
+      placeId,
+      placeName: 'Demo Home',
+    };
+  }
+
+  async exportTrips(
+    _query: TripHistoryQuery,
+    format: 'csv' | 'gpx'
+  ): Promise<{ filename: string; mime: string; content: string; tripCount: number }> {
+    return {
+      filename: `xlab-trips.${format}`,
+      mime: format === 'csv' ? 'text/csv' : 'application/gpx+xml',
+      content: format === 'csv' ? 'member,trip_id\n' : '<?xml version="1.0"?><gpx></gpx>',
+      tripCount: 0,
+    };
+  }
+
   async purgeMemberTrips(memberId: string): Promise<{ removed: number }> {
     const before = this.snapshot.trips.length;
     this.snapshot.trips = this.snapshot.trips.filter((trip) => trip.memberId !== memberId);
@@ -620,6 +686,20 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       nativeSpeedAvailable: true,
       activityAvailable: true,
       geocodedLocationAvailable: true,
+      platform: 'android',
+      deviceModel: 'Demo Phone',
+      trackerEntityId: 'device_tracker.demo_phone',
+      notificationAvailable: true,
+      notificationTargetReason: null,
+      locationSource: 'device_tracker',
+      directionDegrees: 90,
+      freshness: 'live',
+      capabilities: [
+        { key: 'gps', label: 'GPS location', available: true },
+        { key: 'notifications', label: 'Companion notifications', available: true },
+      ],
+      missingCapabilities: [],
+      recommendedSettings: ['Enable high-accuracy location for the Companion app.'],
       acceptedSamples: 14,
       rejectedSamples: 2,
       rejectionReasons: { low_accuracy: 1, impossible_speed: 1 },
@@ -694,6 +774,8 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       scheduledTime: input.scheduled_time ?? null,
       batteryThreshold: input.battery_threshold ?? null,
       unavailableMinutes: input.unavailable_minutes ?? null,
+      speedThresholdMph: input.speed_threshold_mph ?? null,
+      stayMinutes: input.stay_minutes ?? null,
       days: input.days,
       activeStart: input.active_start ?? null,
       activeEnd: input.active_end ?? null,
@@ -724,6 +806,8 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     if (input.scheduled_time !== undefined) alert.scheduledTime = input.scheduled_time;
     if (input.battery_threshold !== undefined) alert.batteryThreshold = input.battery_threshold;
     if (input.unavailable_minutes !== undefined) alert.unavailableMinutes = input.unavailable_minutes;
+    if (input.speed_threshold_mph !== undefined) alert.speedThresholdMph = input.speed_threshold_mph;
+    if (input.stay_minutes !== undefined) alert.stayMinutes = input.stay_minutes;
     if (input.days !== undefined) alert.days = input.days;
     if (input.active_start !== undefined) alert.activeStart = input.active_start;
     if (input.active_end !== undefined) alert.activeEnd = input.active_end;
@@ -790,6 +874,117 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
         consentGiven: true,
       },
     ];
+  }
+
+  private safetyStatus(): SafetyStatus {
+    const active = this.safetyEvents.filter((event) =>
+      ['active', 'acknowledged'].includes(event.status)
+    );
+    return {
+      enabled: this.safetyEnabled,
+      settings: {
+        enabled: this.safetyEnabled,
+        contactMemberIds: this.safetyContacts,
+        includeLocation: true,
+        cancellationSeconds: 10,
+      },
+      activeEvents: active,
+      stats: {
+        active: active.length,
+        acknowledged: active.filter((event) => event.status === 'acknowledged').length,
+        resolved: this.safetyEvents.filter((event) => event.status === 'resolved').length,
+      },
+    };
+  }
+
+  async getSafetyStatus(): Promise<SafetyStatus> {
+    return this.safetyStatus();
+  }
+
+  async triggerSafetyEvent(
+    eventType: SafetyEventType,
+    memberId: string,
+    message = ''
+  ): Promise<SafetyEvent> {
+    if (!this.safetyEnabled) throw new Error('Safety Center is disabled');
+    const event: SafetyEvent = {
+      id: `safety_demo_${Date.now()}`,
+      eventType,
+      memberId,
+      createdAtIso: now(),
+      status: 'active',
+      message,
+      locationLabel: 'Demo Depot',
+      locationAgeMinutes: 1,
+      accuracyMeters: 18,
+      batteryPercent: 72,
+      notificationResult: 'sent',
+      failureReason: null,
+      acknowledgedBy: [],
+      acknowledgedAtIso: null,
+      resolvedAtIso: null,
+      resolvedBy: null,
+      resolutionNote: null,
+    };
+    this.safetyEvents = [event, ...this.safetyEvents];
+    this.emit();
+    return event;
+  }
+
+  async acknowledgeSafetyEvent(eventId: string): Promise<SafetyEvent> {
+    const event = this.safetyEvents.find((item) => item.id === eventId);
+    if (!event) throw new Error('Safety event not found');
+    event.status = 'acknowledged';
+    event.acknowledgedBy = [...event.acknowledgedBy, 'demo_user'];
+    event.acknowledgedAtIso = now();
+    this.emit();
+    return event;
+  }
+
+  async cancelSafetyEvent(eventId: string): Promise<SafetyEvent> {
+    return this.closeSafetyEvent(eventId, 'cancelled');
+  }
+
+  async resolveSafetyEvent(eventId: string, note = ''): Promise<SafetyEvent> {
+    return this.closeSafetyEvent(eventId, 'resolved', note);
+  }
+
+  private closeSafetyEvent(
+    eventId: string,
+    status: 'cancelled' | 'resolved',
+    note = ''
+  ): SafetyEvent {
+    const event = this.safetyEvents.find((item) => item.id === eventId);
+    if (!event) throw new Error('Safety event not found');
+    event.status = status;
+    event.resolvedAtIso = now();
+    event.resolvedBy = 'demo_user';
+    event.resolutionNote = note;
+    this.emit();
+    return event;
+  }
+
+  async querySafetyHistory(offset = 0, limit = 50): Promise<SafetyHistoryResult> {
+    return {
+      events: this.safetyEvents.slice(offset, offset + limit),
+      total: this.safetyEvents.length,
+      offset,
+      limit,
+    };
+  }
+
+  async updateSafetySettings(patch: {
+    enabled?: boolean;
+    contact_member_ids?: string[];
+    include_location?: boolean;
+    cancellation_seconds?: number;
+  }): Promise<SafetyStatus> {
+    if (patch.enabled !== undefined) this.safetyEnabled = patch.enabled;
+    if (patch.contact_member_ids !== undefined) {
+      this.safetyContacts = patch.contact_member_ids;
+    }
+    this.emit();
+    return this.safetyStatus();
   }
 
 }

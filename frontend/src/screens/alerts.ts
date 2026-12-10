@@ -24,6 +24,13 @@ const ALERT_TYPES: Array<[AlertTriggerType, string]> = [
   ['low_battery', 'Low battery'],
   ['location_unavailable', 'Location unavailable or stale'],
   ['location_restored', 'Location updates restored'],
+  ['battery_recovered', 'Battery recovered'],
+  ['charging_started', 'Charging started'],
+  ['charging_stopped', 'Charging stopped'],
+  ['speed_threshold', 'Speed threshold'],
+  ['extended_stay', 'Extended stay at a place'],
+  ['trip_started', 'Trip started'],
+  ['trip_completed', 'Trip completed'],
 ];
 
 const PLACE_TYPES: AlertTriggerType[] = [
@@ -31,6 +38,7 @@ const PLACE_TYPES: AlertTriggerType[] = [
   'departure',
   'scheduled_arrival',
   'scheduled_departure',
+  'extended_stay',
 ];
 const SCHEDULED_TYPES: AlertTriggerType[] = ['scheduled_arrival', 'scheduled_departure'];
 const LOCATION_TYPES: AlertTriggerType[] = ['location_unavailable', 'location_restored'];
@@ -39,11 +47,14 @@ function typeLabel(type: AlertTriggerType): string {
   return ALERT_TYPES.find(([value]) => value === type)?.[1] ?? type;
 }
 
-function typeIcon(type: AlertTriggerType): 'MapPin' | 'CalendarClock' | 'BatteryLow' | 'WifiOff' | 'RadioTower' {
+function typeIcon(type: AlertTriggerType): 'MapPin' | 'CalendarClock' | 'BatteryLow' | 'WifiOff' | 'RadioTower' | 'Gauge' | 'BatteryCharging' | 'Route' {
   if (type === 'scheduled_arrival' || type === 'scheduled_departure') return 'CalendarClock';
   if (type === 'low_battery') return 'BatteryLow';
   if (type === 'location_unavailable') return 'WifiOff';
   if (type === 'location_restored') return 'RadioTower';
+  if (type === 'speed_threshold') return 'Gauge';
+  if (type === 'trip_started' || type === 'trip_completed') return 'Route';
+  if (type === 'battery_recovered' || type === 'charging_started' || type === 'charging_stopped') return 'BatteryCharging';
   return 'MapPin';
 }
 
@@ -170,11 +181,23 @@ export function renderAlerts(panel: XlabFamilyLocatorPanel): TemplateResult {
                   </label>`
                 : nothing}
 
-              ${panel.alertType === 'low_battery'
+              ${['low_battery', 'battery_recovered'].includes(panel.alertType)
                 ? html`<div class="text-[11px] text-zinc-400">Battery threshold (%)
                     <input type="number" min="1" max="100" .value=${String(panel.alertBatteryThreshold)} @input=${(event: Event) => (panel.alertBatteryThreshold = Number((event.target as HTMLInputElement).value))} class="mt-1 w-full rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-zinc-100" />
                     <div class="mt-1 flex flex-wrap gap-1">${[5, 10, 15, 20].map((value) => html`<button type="button" class="min-h-[28px] rounded-md border border-white/10 px-2 text-[10px] ${panel.alertBatteryThreshold === value ? 'border-amber-400/40 bg-amber-500/15 text-amber-200' : 'text-zinc-400'}" @click=${() => (panel.alertBatteryThreshold = value)}>${value}%</button>`)}</div>
                   </div>`
+                : nothing}
+
+              ${panel.alertType === 'speed_threshold'
+                ? html`<label class="block text-[11px] text-zinc-400">Speed threshold (mph)
+                    <input type="number" min="1" max="140" .value=${String(panel.alertSpeedThreshold)} @input=${(event: Event) => (panel.alertSpeedThreshold = Number((event.target as HTMLInputElement).value))} class="mt-1 w-full rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-zinc-100" />
+                  </label>`
+                : nothing}
+
+              ${panel.alertType === 'extended_stay'
+                ? html`<label class="block text-[11px] text-zinc-400">Stay duration (minutes)
+                    <input type="number" min="5" max="1440" .value=${String(panel.alertStayMinutes)} @input=${(event: Event) => (panel.alertStayMinutes = Number((event.target as HTMLInputElement).value))} class="mt-1 w-full rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-zinc-100" />
+                  </label>`
                 : nothing}
 
               ${LOCATION_TYPES.includes(panel.alertType)

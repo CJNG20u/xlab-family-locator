@@ -563,3 +563,70 @@ async def test_custom_places_alerts_and_history_over_websocket(
     denied = await viewer.receive_json()
     assert denied["success"] is False
     assert denied["error"]["code"] == "unauthorized"
+
+
+async def test_safety_center_websocket_flow_and_permissions(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    add_phone_states(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 120, **MEMBER_ADD})
+    member_id = (await client.receive_json())["result"]["memberId"]
+
+    await client.send_json(
+        {
+            "id": 121,
+            "type": "xlab_family_locator/safety/settings/update",
+            "enabled": True,
+            "contact_member_ids": [member_id],
+            "include_location": True,
+            "cancellation_seconds": 10,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is True
+    assert result["result"]["enabled"] is True
+
+    await client.send_json(
+        {
+            "id": 122,
+            "type": "xlab_family_locator/safety/trigger",
+            "event_type": "sos",
+            "member_id": member_id,
+            "message": "Synthetic test",
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"] is True
+    event_id = result["result"]["event"]["id"]
+    assert result["result"]["event"]["notificationResult"] == "failed"
+
+    await client.send_json(
+        {"id": 123, "type": "xlab_family_locator/safety/ack", "event_id": event_id}
+    )
+    result = await client.receive_json()
+    assert result["result"]["event"]["status"] == "acknowledged"
+
+    await client.send_json(
+        {
+            "id": 124,
+            "type": "xlab_family_locator/safety/resolve",
+            "event_id": event_id,
+            "note": "Resolved",
+        }
+    )
+    result = await client.receive_json()
+    assert result["result"]["event"]["status"] == "resolved"
+
+    await client.send_json({"id": 125, "type": "xlab_family_locator/safety/history"})
+    history = (await client.receive_json())["result"]
+    assert history["total"] == 1
+
+    viewer = await hass_ws_client(hass, access_token=hass_read_only_access_token)
+    await viewer.send_json({"id": 126, "type": "xlab_family_locator/safety/status"})
+    denied = await viewer.receive_json()
+    assert denied["success"] is False
+    assert denied["error"]["code"] == "unauthorized"

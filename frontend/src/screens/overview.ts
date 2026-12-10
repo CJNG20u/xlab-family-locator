@@ -154,6 +154,19 @@ export function renderOverview(panel: XlabFamilyLocatorPanel): TemplateResult {
         </div>
 
         <div class="space-y-2.5 p-3">
+          <div class="grid grid-cols-3 gap-2">
+            ${[
+              ['Sharing', snapshot.members.filter((m) => m.sharingEnabled).length, 'Share2'],
+              ['Fresh', snapshot.members.filter((m) => m.signalQuality === 'live').length, 'Radio'],
+              ['Traveling', snapshot.members.filter((m) => ['driving', 'walking', 'cycling'].includes(m.movementState)).length, 'Navigation'],
+              ['At places', snapshot.members.filter((m) => Boolean(m.zoneName)).length, 'MapPin'],
+              ['Low battery', snapshot.members.filter((m) => m.batteryPercent !== null && m.batteryPercent <= 20).length, 'BatteryLow'],
+              ['Stale', snapshot.members.filter((m) => ['stale', 'unavailable', 'unknown'].includes(m.signalQuality)).length, 'AlertTriangle'],
+            ].map(([label, count]) => html`<div class="rounded-xl border border-white/[0.08] bg-[#0b0e12] p-2.5">
+              <div class="text-[10px] uppercase tracking-wide text-zinc-500">${label}</div>
+              <div class="mt-0.5 font-mono text-lg font-semibold tabular-nums text-zinc-100">${count}</div>
+            </div>`)}
+          </div>
           ${snapshot.members.map((member) => {
             const isSelected = member.id === panel.selectedMemberId;
             const speedText =

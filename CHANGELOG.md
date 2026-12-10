@@ -4,6 +4,50 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- Safety Center with manual SOS, voluntary check-ins, acknowledgment, cancellation, resolution and bounded local safety history.
+- Actionable Companion notification actions for safety acknowledgments, validated against authorized safety-contact devices and event IDs.
+- Trip playback with speed controls and timeline scrubber using recorded points only.
+- Individual and visible-trip deletion.
+- Local CSV and GPX trip exports with authorization checks; no automatic uploads.
+- Optional OSRM and Valhalla routing providers with explicit consent, caching, rate limiting, timeouts and distinct estimated-route map styling.
+- Companion capability diagnostics: platform, sensors, missing capabilities, notification availability, freshness and actionable Android/iOS guidance.
+- Movement direction arrows, fullscreen map overlay and compact family summary cards.
+- Additional alert types: battery recovered, charging started/stopped, speed threshold, extended stay, trip started and trip completed.
+- Safety and crash-detection limitations documented in-app.
+
+### Fixed
+
+- Geofence dwell samples now require distinct GPS timestamps; timer, battery and unrelated updates cannot count as new fixes.
+- Missing GPS accuracy is handled conservatively.
+- Geofence membership remains independent per overlapping place, including scheduled alerts.
+- Scheduled alerts use per-place membership, actual deadline evidence and reload/downtime safeguards.
+- Alert sends re-read the current rule, current recipients, current consent and current sharing immediately before delivery.
+- Concurrent rule evaluation is serialized to prevent duplicate notifications.
+- Safety Center opt-in, contacts, consent and administrator-only authorization are enforced server-side.
+
+### Changed
+
+- Version bumped to 0.5.0.
+- Production frontend retains the AMOLED design and existing navigation.
+- Settings continue to use the integration options flow for privacy, map, routing, alert and history configuration.
+- Existing members, settings, trips, places and alerts remain compatible.
+
+### Security
+
+- Safety Center, exports, trip deletion and configuration remain administrator-only.
+- Routing requires explicit administrator consent before coordinates leave Home Assistant.
+- Safety notification actions require an authorized contact device and valid event.
+- Safety history stores labels/ages/battery but not raw coordinates.
+
+### Tests
+
+- Backend: 151 tests, including geofence distinct-fix deduplication, overlapping membership, stale dwell reset, scheduled evidence and reload safety, mid-delivery authorization changes, concurrent rule serialization, safety SOS/check-ins/ack replay, safety authorization, exports and routing/provider failures.
+- Frontend: 33 tests, including safety and alert flows, trip playback/selection, map rendering and existing screen behavior.
+
 ## [0.3.1] - 2026-12-10
 
 ### Fixed
