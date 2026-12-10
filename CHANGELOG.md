@@ -4,6 +4,13 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-10
+
+### Fixed
+
+- Sorted manifest keys for Hassfest validation.
+- Version bumped to 0.2.2. No runtime behavior changed.
+
 ## [0.2.1] - 2026-12-10
 
 ### Fixed

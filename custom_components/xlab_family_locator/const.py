@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.2.1"
+VERSION: Final = "0.2.2"
 
 # Storage
 STORAGE_VERSION: Final = 1

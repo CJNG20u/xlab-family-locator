@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.2.1.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, trip statistics, historical recorded routes and per-member trip-history permissions** are functional. Smart alerts, geofencing, saved-place editing, routing/ETA and SOS remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.2.2.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, trip statistics, historical recorded routes and per-member trip-history permissions** are functional. Smart alerts, geofencing, saved-place editing, routing/ETA and SOS remain intentionally **planned** and disabled. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.2.1
+## What works in v0.2.2
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -247,7 +247,7 @@ The retention option controls how long the integration keeps its own detected tr
 - Self-hosted XYZ raster tiles are supported for offline or private deployments.
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
-- Zones are read from real `zone.*` entities and are read-only in v0.2.1.
+- Zones are read from real `zone.*` entities and are read-only in v0.2.2.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -334,7 +334,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 
 ---
 
-## Known limitations (v0.2.1)
+## Known limitations (v0.2.2)
 
 - No geofencing, alerts, SOS or crash detection yet.
 - No routing, ETA, traffic or reverse geocoding. The ETA card remains blank; address labels are read from the Companion geocoded-location sensor only.
