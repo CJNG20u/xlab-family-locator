@@ -28,11 +28,14 @@ from .const import (
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
     DEFAULT_OPTIONS,
+    LEGACY_MAP_SOURCE_CARTO,
     LOCATION_REQUEST_MAX_PER_HOUR,
     LOCATION_REQUEST_MIN_INTERVAL_SECONDS,
     LOCATION_REQUEST_WINDOW_SECONDS,
     MAP_SOURCE_AMOLED,
+    MAP_SOURCE_OPENFREEMAP_DARK,
     MAP_SOURCES,
+    OPENFREEMAP_ATTRIBUTION,
 )
 from .models import MemberConfig, MemberValidationError, validate_settings_patch
 from .state import build_snapshot
@@ -72,13 +75,13 @@ class FamilyLocatorData:
     def options(self) -> dict[str, Any]:
         """Return current options, migrating prior explicit map choices."""
         options = {**DEFAULT_OPTIONS, **dict(self.entry.options)}
-        if (
-            CONF_EXTERNAL_TILES_CONSENT not in self.entry.options
-            and options.get(CONF_MAP_SOURCE) != MAP_SOURCE_AMOLED
-        ):
-            # Before 0.1.x, choosing a non-AMOLED source was itself the
-            # explicit opt-in. Preserve that decision across the upgrade.
-            options[CONF_EXTERNAL_TILES_CONSENT] = True
+        if options.get(CONF_MAP_SOURCE) == LEGACY_MAP_SOURCE_CARTO:
+            # CARTO required an API key and is no longer used. Treat the
+            # migrated OpenFreeMap provider as a new external provider and
+            # require fresh consent before any tile request.
+            options[CONF_MAP_SOURCE] = MAP_SOURCE_OPENFREEMAP_DARK
+            options[CONF_EXTERNAL_TILES_CONSENT] = False
+            options[CONF_MAP_ATTRIBUTION] = OPENFREEMAP_ATTRIBUTION
         return options
 
     async def async_start(self) -> None:
@@ -321,7 +324,9 @@ class FamilyLocatorData:
             **dict(self.entry.options),
             CONF_MAP_SOURCE: source,
             CONF_MAP_TILE_URL: tile_url,
-            CONF_MAP_ATTRIBUTION: attribution,
+            CONF_MAP_ATTRIBUTION: (
+                OPENFREEMAP_ATTRIBUTION if source.startswith("openfreemap_") else attribution
+            ),
             CONF_EXTERNAL_TILES_CONSENT: external_tiles_consent,
         }
         self.hass.config_entries.async_update_entry(self.entry, options=options)

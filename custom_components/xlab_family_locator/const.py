@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.1.1"
+VERSION: Final = "0.1.2"
 
 # Storage
 STORAGE_VERSION: Final = 1
@@ -33,17 +33,28 @@ MAX_STALE_AFTER_MINUTES: Final = 1440
 DEFAULT_ALLOW_NON_ADMIN_VIEWERS: Final = False
 DEFAULT_MAP_SOURCE: Final = "amoled"
 MAP_SOURCE_AMOLED: Final = "amoled"
-MAP_SOURCE_CARTO_DARK: Final = "carto_dark"
+MAP_SOURCE_OPENFREEMAP_DARK: Final = "openfreemap_dark"
+MAP_SOURCE_OPENFREEMAP_LIGHT: Final = "openfreemap_light"
 MAP_SOURCE_LOCAL_TILES: Final = "local_tiles"
+LEGACY_MAP_SOURCE_CARTO: Final = "carto_dark"
 MAP_SOURCES: Final = (
     MAP_SOURCE_AMOLED,
-    MAP_SOURCE_CARTO_DARK,
+    MAP_SOURCE_OPENFREEMAP_DARK,
+    MAP_SOURCE_OPENFREEMAP_LIGHT,
     MAP_SOURCE_LOCAL_TILES,
+)
+OPENFREEMAP_STYLE_URLS: Final = {
+    MAP_SOURCE_OPENFREEMAP_DARK: "https://tiles.openfreemap.org/styles/dark",
+    MAP_SOURCE_OPENFREEMAP_LIGHT: "https://tiles.openfreemap.org/styles/liberty",
+}
+OPENFREEMAP_ATTRIBUTION: Final = (
+    '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> '
+    'contributors · <a href="https://www.openmaptiles.org/">OpenMapTiles</a> · '
+    '<a href="https://openfreemap.org/">OpenFreeMap</a>'
 )
 DEFAULT_MAP_TILE_URL: Final = ""
 DEFAULT_MAP_ATTRIBUTION: Final = ""
 DEFAULT_EXTERNAL_TILES_CONSENT: Final = False
-CARTO_ATTRIBUTION: Final = "© OpenStreetMap contributors · CARTO"
 
 DEFAULT_OPTIONS: Final[dict[str, object]] = {
     CONF_STALE_AFTER_MINUTES: DEFAULT_STALE_AFTER_MINUTES,

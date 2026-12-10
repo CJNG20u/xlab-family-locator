@@ -7,7 +7,7 @@
         "data": {
           "stale_after_minutes": "Marcar una ubicación como obsoleta después de",
           "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares",
-          "external_tiles_consent": "Activar el mapa de calles CARTO Dark Matter (teselas de red externas)"
+          "external_tiles_consent": "Activar el mapa de calles real OpenFreeMap (teselas de red externas)"
         }
       }
     },
@@ -19,14 +19,14 @@
     "step": {
       "init": {
         "title": "Opciones de xLab Family Locator",
-        "description": "Los datos de ubicación permanecen dentro de tu instancia de Home Assistant. Las teselas ráster externas son opcionales y revelan al proveedor la zona del mapa visualizada. Consulta la documentación para más detalles de privacidad.",
+        "description": "Los datos de ubicación permanecen dentro de tu instancia de Home Assistant. Las teselas de OpenFreeMap son opcionales, requieren consentimiento explícito y revelan al proveedor la zona del mapa visualizada. Consulta la documentación para más detalles de privacidad.",
         "data": {
           "stale_after_minutes": "Marcar una ubicación como obsoleta después de",
           "allow_non_admin_viewers": "Permitir que usuarios no administradores vean las ubicaciones familiares",
           "map_source": "Fuente del mapa",
           "map_tile_url": "Plantilla de URL de teselas ráster locales",
           "map_attribution": "Texto de atribución del mapa",
-          "external_tiles_consent": "Permitir solicitudes de teselas de mapa por red (CARTO o URL autoalojada)"
+          "external_tiles_consent": "Permitir solicitudes de teselas de mapa por red (OpenFreeMap o URL autoalojada)"
         }
       }
     },

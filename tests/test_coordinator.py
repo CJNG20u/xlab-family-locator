@@ -188,22 +188,32 @@ async def test_map_source_requires_explicit_consent(
 
     with pytest.raises(MemberValidationError, match="consent"):
         await data.async_set_map_source(
-            source="carto_dark",
+            source="openfreemap_dark",
             tile_url="",
-            attribution="© OpenStreetMap contributors · CARTO",
+            attribution="© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap",
             external_tiles_consent=False,
         )
 
     await data.async_set_map_source(
-        source="carto_dark",
+        source="openfreemap_dark",
         tile_url="",
-        attribution="© OpenStreetMap contributors · CARTO",
+        attribution="© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap",
         external_tiles_consent=True,
     )
     snapshot = data.snapshot_for_user(hass_admin_user)
-    assert snapshot["settings"]["mapSource"] == "carto_dark"
-    assert snapshot["settings"]["mapSourceConfigured"] == "carto_dark"
+    assert snapshot["settings"]["mapSource"] == "openfreemap_dark"
+    assert snapshot["settings"]["mapSourceConfigured"] == "openfreemap_dark"
+    assert snapshot["settings"]["mapStyleUrl"] == "https://tiles.openfreemap.org/styles/dark"
     assert snapshot["settings"]["externalTilesConsent"] is True
+
+    await data.async_set_map_source(
+        source="openfreemap_light",
+        tile_url="",
+        attribution="",
+        external_tiles_consent=True,
+    )
+    snapshot = data.snapshot_for_user(hass_admin_user)
+    assert snapshot["settings"]["mapStyleUrl"] == "https://tiles.openfreemap.org/styles/liberty"
 
     with pytest.raises(MemberValidationError, match="placeholders"):
         await data.async_set_map_source(
@@ -223,10 +233,10 @@ async def test_map_source_requires_explicit_consent(
     assert snapshot["settings"]["mapSource"] == "amoled"
 
 
-async def test_legacy_non_amoled_choice_migrates_as_consent(
+async def test_legacy_carto_migrates_to_openfreemap_and_requires_consent(
     hass: HomeAssistant, entry_options: dict, hass_admin_user
 ) -> None:
-    entry_options.pop("external_tiles_consent", None)
+    entry_options["external_tiles_consent"] = True
     entry_options["map_source"] = "carto_dark"
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -240,9 +250,12 @@ async def test_legacy_non_amoled_choice_migrates_as_consent(
     await hass.async_block_till_done()
     data = hass.data[DOMAIN][entry.entry_id]
 
-    assert data.options["external_tiles_consent"] is True
+    assert entry.options["map_source"] == "openfreemap_dark"
+    assert entry.options["external_tiles_consent"] is False
+    assert data.options["external_tiles_consent"] is False
     snapshot = data.snapshot_for_user(hass_admin_user)
-    assert snapshot["settings"]["mapSource"] == "carto_dark"
+    assert snapshot["settings"]["mapSource"] == "amoled"
+    assert snapshot["settings"]["mapSourceConfigured"] == "openfreemap_dark"
     await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -253,7 +266,7 @@ async def test_map_without_consent_falls_back_to_amoled(
         config_entry,
         options={
             **config_entry.options,
-            "map_source": "carto_dark",
+            "map_source": "openfreemap_dark",
             "external_tiles_consent": False,
         },
     )
@@ -261,5 +274,5 @@ async def test_map_without_consent_falls_back_to_amoled(
     data = hass.data[DOMAIN][config_entry.entry_id]
     snapshot = data.snapshot_for_user(hass_admin_user)
     assert snapshot["settings"]["mapSource"] == "amoled"
-    assert snapshot["settings"]["mapSourceConfigured"] == "carto_dark"
+    assert snapshot["settings"]["mapSourceConfigured"] == "openfreemap_dark"
     assert snapshot["settings"]["externalTilesConsent"] is False

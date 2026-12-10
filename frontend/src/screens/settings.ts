@@ -78,12 +78,14 @@ function entitySelect(options: {
 
 function mapSourceLabel(source: string): string {
   switch (source) {
-    case 'carto_dark':
-      return 'CARTO dark raster (optional external tiles)';
+    case 'openfreemap_dark':
+      return 'OpenFreeMap Dark (recommended)';
+    case 'openfreemap_light':
+      return 'OpenFreeMap Light';
     case 'local_tiles':
-      return 'Self-hosted / local raster tiles';
+      return 'Self-hosted map tiles';
     default:
-      return 'AMOLED black canvas (no external basemap)';
+      return 'Offline AMOLED (no external basemap)';
   }
 }
 
@@ -639,7 +641,7 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                 ${snapshot.settings.externalTilesConsent ? 'Network tiles allowed' : 'Offline only'}
               </span>
             </div>
-            <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+            <div class="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 ?disabled=${!canConfigure}
@@ -648,34 +650,43 @@ export function renderSettings(panel: XlabFamilyLocatorPanel): TemplateResult {
                   .settings.mapSourceConfigured === 'amoled'
                   ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
                   : 'border-white/10 bg-black text-zinc-300 hover:border-white/20'}"
-              >AMOLED offline</button>
+              >Offline AMOLED</button>
               <button
                 type="button"
                 ?disabled=${!canConfigure}
-                @click=${() => void panel.updateMapSource('carto_dark', true, snapshot.settings.mapTileUrl, '© OpenStreetMap contributors · CARTO')}
+                @click=${() => void panel.updateMapSource('openfreemap_dark', true, '', '')}
                 class="min-h-[42px] rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${snapshot
-                  .settings.mapSourceConfigured === 'carto_dark' && snapshot.settings.externalTilesConsent
+                  .settings.mapSourceConfigured === 'openfreemap_dark' && snapshot.settings.externalTilesConsent
                   ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
                   : 'border-white/10 bg-black text-zinc-300 hover:border-white/20'}"
-              >${snapshot.settings.externalTilesConsent ? 'CARTO Dark Matter' : 'Enable CARTO (network)'}</button>
+              >${snapshot.settings.mapSourceConfigured === 'openfreemap_dark' && snapshot.settings.externalTilesConsent ? 'OpenFreeMap Dark' : 'Enable Dark (network)'}</button>
+              <button
+                type="button"
+                ?disabled=${!canConfigure}
+                @click=${() => void panel.updateMapSource('openfreemap_light', true, '', '')}
+                class="min-h-[42px] rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-40 ${snapshot
+                  .settings.mapSourceConfigured === 'openfreemap_light' && snapshot.settings.externalTilesConsent
+                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  : 'border-white/10 bg-black text-zinc-300 hover:border-white/20'}"
+              >${snapshot.settings.mapSourceConfigured === 'openfreemap_light' && snapshot.settings.externalTilesConsent ? 'OpenFreeMap Light' : 'Enable Light (network)'}</button>
               <a
                 href="/config/integrations/integration/xlab_family_locator"
                 class="flex min-h-[42px] items-center justify-center rounded-lg border border-white/10 bg-black px-2.5 text-center text-xs font-medium text-zinc-300 hover:border-white/20"
               >Self-hosted tiles</a>
             </div>
-            ${snapshot.settings.mapSourceConfigured === 'carto_dark' && !snapshot.settings.externalTilesConsent
+            ${snapshot.settings.mapSourceConfigured.startsWith('openfreemap_') && !snapshot.settings.externalTilesConsent
               ? html`<div class="rounded-lg border border-amber-500/30 bg-amber-950/25 p-3 text-[11px] leading-relaxed text-amber-100">
-                  External tiles are configured but disabled until you explicitly allow network tile requests.
-                  The button above enables CARTO Dark Matter and records consent.
+                  OpenFreeMap is selected but external tiles are disabled until you explicitly allow network tile requests.
+                  The OpenFreeMap buttons above record consent and enable the real street map.
                 </div>`
               : snapshot.settings.mapSourceConfigured === 'amoled'
                 ? html`<div class="text-[11px] leading-relaxed text-zinc-500">
-                    AMOLED offline is the default: no basemap requests. Enable CARTO Dark Matter for real
+                    Offline AMOLED is the default: no basemap requests. Enable OpenFreeMap Dark for real
                     roads, labels, buildings and parks. The tile provider sees the viewed map area.
                   </div>`
                 : html`<div class="text-[11px] leading-relaxed text-amber-400/80">
-                    Network tiles are enabled. No GPS coordinates are sent to routing or geocoding services.
-                    CARTO/OSM attribution is displayed on the map.
+                    Network tiles are enabled. No family names, device IDs or GPS history are sent to the
+                    map provider. © OpenStreetMap contributors · OpenMapTiles · OpenFreeMap attribution is displayed.
                   </div>`}
           </div>
 

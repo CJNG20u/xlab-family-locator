@@ -85,6 +85,9 @@ export function renderLiveDriving(panel: XlabFamilyLocatorPanel): TemplateResult
             panel.selectedMemberId = memberId;
             panel.liveFocusNonce += 1;
           }}
+          .onUseOfflineMap=${snapshot.viewer.canConfigure
+            ? () => void panel.updateMapSource('amoled', false, '', '')
+            : undefined}
         ></xlab-locator-map>
 
         <div class="absolute left-3 right-14 top-3 z-10 flex flex-wrap items-center gap-2">

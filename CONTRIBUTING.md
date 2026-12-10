@@ -104,8 +104,8 @@ npm run build
 
 Add tests for behavior changes. At minimum:
 
-- Backend: state derivation, native `mobile_app` grouping/auto-mapping, unit defaults, map-source consent, mapping validation, enrollment, sharing, authorization, subscription revocation, location-request rate limiting.
-- Frontend: formatter/adapter logic, map cleanup, map source consent, native device selection, responsive shell, planned/disabled screens, production bundle isolation.
+- Backend: state derivation, native `mobile_app` grouping/auto-mapping, unit defaults, map-source consent, legacy CARTO-to-OpenFreeMap migration, mapping validation, enrollment, sharing, authorization, subscription revocation, location-request rate limiting.
+- Frontend: formatter/adapter logic, map cleanup, OpenFreeMap/self-hosted map sources, map source consent, map error/retry/offline fallback, native device selection, responsive shell, planned/disabled screens, production bundle isolation.
 
 Do not claim physical Android/iOS testing unless it happened.
 

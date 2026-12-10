@@ -1,6 +1,6 @@
 {
   "name": "xlab-family-locator",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Privacy-first family location panel for Home Assistant (HACS custom integration).",
@@ -15,7 +15,8 @@
     "test:watch": "vitest --config frontend/vitest.config.ts",
     "build:check": "npm run typecheck && npm run lint && npm run build && npm run test",
     "predev": "node scripts/copy-maplibre-worker.mjs",
-    "prebuild": "node scripts/copy-maplibre-worker.mjs"
+    "prebuild": "node scripts/copy-maplibre-worker.mjs",
+    "verify:map": "python3 scripts/verify_openfreemap.py"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",

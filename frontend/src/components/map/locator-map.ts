@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import {
+  AttributionControl,
   LngLatBounds,
   Map as MapLibreMap,
   Marker,
@@ -8,12 +9,13 @@ import {
   setWorkerUrl,
   type GeoJSONSource,
   type MapMouseEvent,
-  type StyleSpecification,
 } from 'maplibre-gl';
 
 import {
   buildGeofenceCirclePolygon,
-  createLocatorMapStyle,
+  createMapStyleInput,
+  isOpenFreeMapSource,
+  OPENFREEMAP_ATTRIBUTION,
   type GeoJsonFeatureCollection,
 } from '@/components/map/amoledMapStyle';
 import type {
@@ -64,9 +66,10 @@ export class XlabLocatorMap extends LitElement {
   @property({ type: Number }) public focusNonce = 0;
   @property({ attribute: false }) public onSelectMember?: (memberId: string) => void;
   @property({ attribute: false }) public onSelectPlace?: (placeId: string) => void;
+  @property({ attribute: false }) public onUseOfflineMap?: () => void;
 
   @state() private mapError: string | null = null;
-  @state() private tileWarning = false;
+  @state() private tileErrorCount = 0;
 
   private map: MapLibreMap | null = null;
   private mapContainer: HTMLDivElement | null = null;
@@ -75,6 +78,7 @@ export class XlabLocatorMap extends LitElement {
   private styleLoaded = false;
   private didInitialFit = false;
   private sourceKey = '';
+  private loadWatchdog: number | null = null;
 
   protected override createRenderRoot(): HTMLElement {
     return this;
@@ -96,14 +100,18 @@ export class XlabLocatorMap extends LitElement {
     if (!map) return;
 
     if (changed.has('settings') && this.settings) {
-      const nextKey = `${this.settings.mapSource}|${this.settings.mapTileUrl}|${this.settings.mapAttribution}`;
+      const nextKey = `${this.settings.mapSource}|${this.settings.mapStyleUrl}|${this.settings.mapTileUrl}|${this.settings.mapAttribution}`;
       if (this.sourceKey && nextKey !== this.sourceKey) {
         this.sourceKey = nextKey;
         this.styleLoaded = false;
-        this.tileWarning = false;
+        this.mapError = null;
+        this.tileErrorCount = 0;
+        this.startLoadWatchdog();
         map.setStyle(this.createStyle());
         map.once('style.load', () => {
           this.styleLoaded = true;
+          this.mapError = null;
+          this.clearLoadWatchdog();
           this.syncOverlays();
         });
       }
@@ -141,14 +149,55 @@ export class XlabLocatorMap extends LitElement {
     this.destroyMap();
   }
 
-  private createStyle(): StyleSpecification {
-    return createLocatorMapStyle(
+  private createStyle() {
+    return createMapStyleInput(
       this.settings ?? {
         mapSource: 'amoled',
+        mapStyleUrl: '',
         mapTileUrl: '',
         mapAttribution: '',
       }
     );
+  }
+
+  private attribution(): string | undefined {
+    if (!this.settings) return undefined;
+    if (isOpenFreeMapSource(this.settings.mapSource)) return OPENFREEMAP_ATTRIBUTION;
+    if (this.settings.mapSource === 'local_tiles' && this.settings.mapAttribution) {
+      return this.settings.mapAttribution
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    }
+    return undefined;
+  }
+
+  private startLoadWatchdog(): void {
+    this.clearLoadWatchdog();
+    const source = this.settings?.mapSource;
+    if (!source || source === 'amoled') return;
+    this.loadWatchdog = window.setTimeout(() => {
+      if (this.map && !this.styleLoaded) {
+        this.mapError =
+          'The selected map provider could not load. Check your network connection or switch to Offline AMOLED.';
+      }
+    }, 12000);
+  }
+
+  private clearLoadWatchdog(): void {
+    if (this.loadWatchdog !== null) {
+      window.clearTimeout(this.loadWatchdog);
+      this.loadWatchdog = null;
+    }
+  }
+
+  public retryMap(): void {
+    this.destroyMap();
+    this.mapError = null;
+    this.tileErrorCount = 0;
+    this.styleLoaded = false;
+    this.didInitialFit = false;
+    this.initializeMap();
   }
 
   private initializeMap(): void {
@@ -166,7 +215,7 @@ export class XlabLocatorMap extends LitElement {
         ? [home.lng, home.lat]
         : DEFAULT_CENTER;
     const zoom = locations.length > 0 ? 12.5 : home ? 11 : 1.3;
-    this.sourceKey = `${this.settings?.mapSource ?? 'amoled'}|${this.settings?.mapTileUrl ?? ''}|${this.settings?.mapAttribution ?? ''}`;
+    this.sourceKey = `${this.settings?.mapSource ?? 'amoled'}|${this.settings?.mapStyleUrl ?? ''}|${this.settings?.mapTileUrl ?? ''}|${this.settings?.mapAttribution ?? ''}`;
 
     try {
       this.map = new MapLibreMap({
@@ -176,7 +225,7 @@ export class XlabLocatorMap extends LitElement {
         zoom,
         maxZoom: 19,
         minZoom: 1,
-        attributionControl: { compact: true },
+        attributionControl: false,
         dragRotate: false,
         pitchWithRotate: false,
         touchPitch: false,
@@ -192,10 +241,20 @@ export class XlabLocatorMap extends LitElement {
       new NavigationControl({ showCompass: false, visualizePitch: false }),
       'top-right'
     );
+    this.map.addControl(
+      new AttributionControl({
+        compact: true,
+        customAttribution: this.attribution(),
+      }),
+      'bottom-right'
+    );
+    this.startLoadWatchdog();
 
     this.map.on('load', () => {
       this.styleLoaded = true;
-      this.tileWarning = false;
+      this.tileErrorCount = 0;
+      this.mapError = null;
+      this.clearLoadWatchdog();
       this.syncOverlays();
       this.syncMarkers();
       if (!this.didInitialFit && this.members.some((member) => member.location)) {
@@ -206,7 +265,9 @@ export class XlabLocatorMap extends LitElement {
 
     this.map.on('style.load', () => {
       this.styleLoaded = true;
-      this.tileWarning = false;
+      this.tileErrorCount = 0;
+      this.mapError = null;
+      this.clearLoadWatchdog();
       this.syncOverlays();
     });
 
@@ -217,7 +278,11 @@ export class XlabLocatorMap extends LitElement {
 
     this.map.on('error', () => {
       if (this.settings?.mapSource && this.settings.mapSource !== 'amoled') {
-        this.tileWarning = true;
+        this.tileErrorCount += 1;
+        if (this.tileErrorCount >= 3) {
+          this.mapError =
+            'Tiles from the selected map provider could not be loaded. Markers remain available offline.';
+        }
       }
     });
 
@@ -232,6 +297,7 @@ export class XlabLocatorMap extends LitElement {
   private destroyMap(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.clearLoadWatchdog();
     this.clearMarkers();
     if (this.map) {
       this.map.remove();
@@ -576,17 +642,27 @@ export class XlabLocatorMap extends LitElement {
     return html`
       <div class="relative h-full w-full overflow-hidden bg-black">
         <div id="xlab-map-canvas" class="h-full w-full"></div>
-        ${this.tileWarning && !this.mapError
-          ? html`<div class="pointer-events-none absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-amber-500/40 bg-amber-950/90 px-3 py-1.5 text-[11px] text-amber-100 backdrop-blur-md">
-              Street tiles unavailable · markers remain live
-            </div>`
-          : nothing}
         ${this.mapError
           ? html`<div
               class="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-6 text-center"
             >
-              <div class="max-w-sm rounded-2xl border border-amber-500/40 bg-amber-950/60 p-5 text-sm text-amber-100">
-                ${this.mapError}
+              <div class="max-w-md rounded-2xl border border-amber-500/40 bg-amber-950/80 p-5 text-sm text-amber-100">
+                <div class="mb-3 font-semibold">Map could not load</div>
+                <p class="text-xs leading-relaxed text-amber-100/85">${this.mapError}</p>
+                <div class="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    class="min-h-[36px] rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-black hover:bg-amber-300"
+                    @click=${this.retryMap}
+                  >Retry</button>
+                  ${this.onUseOfflineMap
+                    ? html`<button
+                        type="button"
+                        class="min-h-[36px] rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/10"
+                        @click=${this.onUseOfflineMap}
+                      >Use Offline AMOLED</button>`
+                    : nothing}
+                </div>
               </div>
             </div>`
           : nothing}

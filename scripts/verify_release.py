@@ -24,6 +24,9 @@ FORBIDDEN_BUNDLE_STRINGS = (
     "unpkg.com",
     "cdn.jsdelivr.net",
     "cdnjs.cloudflare.com",
+    "cartocdn.com",
+    "CARTO Dark Matter",
+    "API KEY REQUIRED",
 )
 
 
@@ -74,6 +77,12 @@ def main() -> None:
 
     if "maplibre-gl-worker.mjs" not in bundle_text:
         fail("bundle does not reference the local MapLibre worker")
+    if "tiles.openfreemap.org/styles/dark" not in bundle_text:
+        fail("bundle is missing the OpenFreeMap Dark style")
+    if "tiles.openfreemap.org/styles/liberty" not in bundle_text:
+        fail("bundle is missing the OpenFreeMap Light style")
+    if "OpenMapTiles" not in bundle_text or "OpenFreeMap" not in bundle_text:
+        fail("bundle is missing OpenFreeMap/OpenMapTiles attribution")
 
     if not re.search(r"safe-area-inset-bottom", bundle_text):
         fail("bundle is missing mobile safe-area CSS")

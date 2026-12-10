@@ -26,7 +26,7 @@ from .const import (
     DEFAULT_STALE_AFTER_MINUTES,
     DOMAIN,
     MAP_SOURCE_AMOLED,
-    MAP_SOURCE_CARTO_DARK,
+    MAP_SOURCE_OPENFREEMAP_DARK,
     MAP_SOURCES,
     MAX_STALE_AFTER_MINUTES,
     MIN_STALE_AFTER_MINUTES,
@@ -60,16 +60,20 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                 selector.SelectSelectorConfig(
                     options=[
                         selector.SelectOptionDict(
-                            value="amoled",
-                            label="AMOLED · no external basemap",
+                            value="openfreemap_dark",
+                            label="OpenFreeMap Dark (recommended)",
                         ),
                         selector.SelectOptionDict(
-                            value="carto_dark",
-                            label="CARTO dark raster · optional external tiles",
+                            value="openfreemap_light",
+                            label="OpenFreeMap Light",
                         ),
                         selector.SelectOptionDict(
                             value="local_tiles",
-                            label="Self-hosted / local raster tiles",
+                            label="Self-hosted map tiles",
+                        ),
+                        selector.SelectOptionDict(
+                            value="amoled",
+                            label="Offline AMOLED · no basemap",
                         ),
                     ],
                     mode=selector.SelectSelectorMode.DROPDOWN,
@@ -117,7 +121,9 @@ class XLabFamilyLocatorConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_ALLOW_NON_ADMIN_VIEWERS: user_input.get(
                     CONF_ALLOW_NON_ADMIN_VIEWERS, DEFAULT_ALLOW_NON_ADMIN_VIEWERS
                 ),
-                CONF_MAP_SOURCE: (MAP_SOURCE_CARTO_DARK if external_tiles else MAP_SOURCE_AMOLED),
+                CONF_MAP_SOURCE: (
+                    MAP_SOURCE_OPENFREEMAP_DARK if external_tiles else MAP_SOURCE_AMOLED
+                ),
                 CONF_EXTERNAL_TILES_CONSENT: external_tiles,
             }
             return self.async_create_entry(title=NAME, data={}, options=options)

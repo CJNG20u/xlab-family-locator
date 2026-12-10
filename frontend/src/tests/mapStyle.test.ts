@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createLocatorMapStyle,
+  createMapStyleInput,
   isTileTemplate,
   mapSourceUsesNetwork,
+  OPENFREEMAP_ATTRIBUTION,
 } from '@/components/map/amoledMapStyle';
 
 describe('map styles', () => {
@@ -19,17 +21,24 @@ describe('map styles', () => {
     expect(mapSourceUsesNetwork({ mapSource: 'amoled' })).toBe(false);
   });
 
-  it('adds real CARTO Dark Matter raster tiles with attribution', () => {
-    const style = createLocatorMapStyle({
-      mapSource: 'carto_dark',
+  it('uses OpenFreeMap vector styles with proper attribution', () => {
+    const dark = createMapStyleInput({
+      mapSource: 'openfreemap_dark',
+      mapStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
       mapTileUrl: '',
-      mapAttribution: '© OpenStreetMap contributors · CARTO',
+      mapAttribution: OPENFREEMAP_ATTRIBUTION,
     });
-    const source = style.sources['xlab-basemap'];
-    expect(source).toMatchObject({ type: 'raster' });
-    expect((source as { attribution: string }).attribution).toContain('OpenStreetMap');
-    expect(style.layers.some((layer) => layer.id === 'xlab-basemap-raster')).toBe(true);
-    expect(mapSourceUsesNetwork({ mapSource: 'carto_dark' })).toBe(true);
+    const light = createMapStyleInput({
+      mapSource: 'openfreemap_light',
+      mapStyleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+      mapTileUrl: '',
+      mapAttribution: OPENFREEMAP_ATTRIBUTION,
+    });
+    expect(dark).toBe('https://tiles.openfreemap.org/styles/dark');
+    expect(light).toBe('https://tiles.openfreemap.org/styles/liberty');
+    expect(OPENFREEMAP_ATTRIBUTION).toContain('OpenStreetMap');
+    expect(OPENFREEMAP_ATTRIBUTION).toContain('OpenMapTiles');
+    expect(mapSourceUsesNetwork({ mapSource: 'openfreemap_dark' })).toBe(true);
   });
 
   it('accepts self-hosted XYZ templates and rejects malformed ones', () => {

@@ -209,9 +209,9 @@ async def test_map_source_requires_consent_over_websocket(
         {
             "id": 40,
             "type": "xlab_family_locator/map/set_source",
-            "map_source": "carto_dark",
+            "map_source": "openfreemap_dark",
             "map_tile_url": "",
-            "map_attribution": "© OpenStreetMap contributors · CARTO",
+            "map_attribution": "© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap",
             "external_tiles_consent": False,
         }
     )
@@ -223,9 +223,9 @@ async def test_map_source_requires_consent_over_websocket(
         {
             "id": 41,
             "type": "xlab_family_locator/map/set_source",
-            "map_source": "carto_dark",
+            "map_source": "openfreemap_dark",
             "map_tile_url": "",
-            "map_attribution": "© OpenStreetMap contributors · CARTO",
+            "map_attribution": "© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap",
             "external_tiles_consent": True,
         }
     )
@@ -234,7 +234,10 @@ async def test_map_source_requires_consent_over_websocket(
 
     await client.send_json({"id": 42, "type": WS_GET_SNAPSHOT})
     result = await client.receive_json()
-    assert result["result"]["settings"]["mapSource"] == "carto_dark"
+    assert result["result"]["settings"]["mapSource"] == "openfreemap_dark"
+    assert (
+        result["result"]["settings"]["mapStyleUrl"] == "https://tiles.openfreemap.org/styles/dark"
+    )
     assert result["result"]["settings"]["externalTilesConsent"] is True
 
 

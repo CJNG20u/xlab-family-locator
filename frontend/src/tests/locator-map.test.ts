@@ -19,9 +19,15 @@ vi.mock('maplibre-gl', () => {
       mocks.maps.push(this);
     }
 
+    listeners: Record<string, ((...args: unknown[]) => void) | undefined> = {};
     addControl(): void {}
-    on(): void {}
+    on(event: string, callback: (...args: unknown[]) => void): void {
+      this.listeners[event] = callback;
+    }
     once(): void {}
+    emit(event: string): void {
+      this.listeners[event]?.();
+    }
     resize(): void {}
     remove(): void {
       this.removed = true;
@@ -77,6 +83,7 @@ vi.mock('maplibre-gl', () => {
     Marker: FakeMarker,
     LngLatBounds: FakeBounds,
     NavigationControl: class {},
+    AttributionControl: class { constructor(_options?: unknown) {} },
     setWorkerUrl: mocks.workerUrl,
   };
 });
@@ -90,6 +97,7 @@ const settings: LocatorSettings = {
   mapSource: 'amoled',
   mapSourceConfigured: 'amoled',
   externalTilesConsent: false,
+  mapStyleUrl: '',
   mapTileUrl: '',
   mapAttribution: '',
   showTrafficVectors: false,
@@ -193,6 +201,37 @@ describe('xlab-locator-map lifecycle', () => {
 
     expect(map.removed).toBe(true);
     expect(mocks.markers.every((marker) => marker.removed)).toBe(true);
+  });
+
+  it('shows a retry/offline error and switches back to AMOLED', async () => {
+    const onUseOfflineMap = vi.fn();
+    const element = document.createElement('xlab-locator-map') as XlabLocatorMap;
+    element.settings = {
+      ...settings,
+      mapSource: 'openfreemap_dark',
+      mapStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
+    };
+    element.members = [member];
+    element.onUseOfflineMap = onUseOfflineMap;
+    document.body.append(element);
+    await element.updateComplete;
+
+    const map = mocks.maps[mocks.maps.length - 1];
+    map.emit('error');
+    map.emit('error');
+    map.emit('error');
+    await element.updateComplete;
+
+    expect(element.shadowRoot ?? element.textContent).toBeTruthy();
+    expect(element.textContent).toContain('Map could not load');
+    expect(element.textContent).toContain('Retry');
+    const offline = [...element.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Use Offline AMOLED')
+    );
+    expect(offline).toBeTruthy();
+    offline!.click();
+    expect(onUseOfflineMap).toHaveBeenCalledOnce();
+    element.remove();
   });
 
   it('does not create a marker for a paused member', async () => {

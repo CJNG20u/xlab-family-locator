@@ -7,7 +7,7 @@
         "data": {
           "stale_after_minutes": "Mark a location as stale after",
           "allow_non_admin_viewers": "Allow non-admin Home Assistant users to view family locations",
-          "external_tiles_consent": "Enable CARTO Dark Matter real street map (external network tiles)"
+          "external_tiles_consent": "Enable OpenFreeMap real street map (external network tiles)"
         }
       }
     },
@@ -19,14 +19,14 @@
     "step": {
       "init": {
         "title": "xLab Family Locator options",
-        "description": "Location data stays inside your Home Assistant instance. External raster tiles are optional and reveal the viewed map area to the tile provider. See the documentation for privacy details.",
+        "description": "Location data stays inside your Home Assistant instance. OpenFreeMap street tiles are optional, require explicit consent, and reveal the viewed map area to the tile provider. See the documentation for privacy details.",
         "data": {
           "stale_after_minutes": "Mark a location as stale after",
           "allow_non_admin_viewers": "Allow non-admin Home Assistant users to view family locations",
           "map_source": "Map source",
           "map_tile_url": "Local raster tile URL template",
           "map_attribution": "Map attribution text",
-          "external_tiles_consent": "Allow network map tile requests (CARTO or self-hosted URL)"
+          "external_tiles_consent": "Allow network map tile requests (OpenFreeMap or self-hosted URL)"
         }
       }
     },

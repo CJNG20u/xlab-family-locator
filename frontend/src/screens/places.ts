@@ -38,6 +38,9 @@ export function renderPlaces(panel: XlabFamilyLocatorPanel): TemplateResult {
             panel.placesSelectedId = placeId;
             panel.placesFocusNonce += 1;
           }}
+          .onUseOfflineMap=${snapshot.viewer.canConfigure
+            ? () => void panel.updateMapSource('amoled', false, '', '')
+            : undefined}
         ></xlab-locator-map>
         <div class="absolute left-3 top-3 z-10 rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3.5 py-2 text-xs text-zinc-300 backdrop-blur-md">
           Real Home Assistant <span class="font-mono">zone.*</span> entities · read only

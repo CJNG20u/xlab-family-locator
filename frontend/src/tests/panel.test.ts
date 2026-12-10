@@ -43,6 +43,7 @@ vi.mock('maplibre-gl', () => {
       }
     },
     NavigationControl: class {},
+    AttributionControl: class { constructor(_options?: unknown) {} },
     setWorkerUrl: vi.fn(),
   };
 });
@@ -127,7 +128,8 @@ describe('xlab-family-locator-panel', () => {
     expect(content).toContain('sharing on');
     expect(content).toContain('map sensors');
     expect(content).toContain('ha default');
-    expect(content).toContain('enable carto (network)');
+    expect(content).toContain('enable dark (network)');
+    expect(content).toContain('openfreemap');
   });
 
   it('selects a native Companion device and auto-fills its sensors', async () => {
@@ -156,16 +158,16 @@ describe('xlab-family-locator-panel', () => {
     expect(panel.addPlatform).toBe('ios');
   });
 
-  it('enables CARTO only after an explicit button action', async () => {
+  it('enables OpenFreeMap only after an explicit button action', async () => {
     panel = await mount();
     panel.navigate('settings');
     await panel.updateComplete;
-    const carto = [...panel.shadowRoot!.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Enable CARTO (network)')
+    const darkMap = [...panel.shadowRoot!.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Enable Dark (network)')
     );
-    expect(carto).toBeTruthy();
-    carto!.click();
-    await vi.waitFor(() => expect(panel.snapshot?.settings.mapSource).toBe('carto_dark'));
+    expect(darkMap).toBeTruthy();
+    darkMap!.click();
+    await vi.waitFor(() => expect(panel.snapshot?.settings.mapSource).toBe('openfreemap_dark'));
     await panel.updateComplete;
     expect(text(panel)).toContain('Network tiles allowed');
   });

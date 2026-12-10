@@ -201,11 +201,15 @@ These are release blockers, not suggestions.
 - Do **not** re-add the prototype’s fictional road/water/park geometry. The production map must not display invented geography.
 - The default AMOLED source is a black canvas with real markers, real HA zones and real accuracy circles.
 - Optional map sources:
-  - CARTO Dark Matter raster (external, explicit opt-in only).
+  - OpenFreeMap Dark vector style: https://tiles.openfreemap.org/styles/dark
+  - OpenFreeMap Light vector style: https://tiles.openfreemap.org/styles/liberty
   - Self-hosted/local XYZ raster tiles (explicit opt-in).
+- OpenFreeMap requires no API key, registration, subscription or paid plan. Never reintroduce CARTO or other API-key map providers.
+- A legacy `carto_dark` map source must be migrated to `openfreemap_dark` with tile consent revoked. Do not silently carry old consent to the new provider.
 - Never request external/self-hosted map tiles unless `external_tiles_consent` is true. If consent is missing, fall back to the offline AMOLED style server-side and in the client.
-- Do not re-add fictional roads, parks, water or routes. CARTO/self-hosted tiles must be real provider data.
-- Show map attribution from the configured provider and handle tile failures with a non-fatal notice.
+- Do not re-add fictional roads, parks, water or routes. OpenFreeMap/self-hosted tiles must be real provider data.
+- Maintain OpenStreetMap, OpenMapTiles and OpenFreeMap attribution on OpenFreeMap maps.
+- On map style/tile failure, show a clear error with Retry and an administrator action to switch to Offline AMOLED. Never leave a silent broken map.
 - Respect provider attribution and tile usage policies.
 - Do not send coordinates to routing or geocoding services in v0.1.x.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
@@ -281,6 +285,8 @@ Every release candidate must pass:
 - Native mobile_app device grouping and auto-mapping.
 - Map-source consent enforcement.
 - Request Location Update rate limiting and target resolution.
+- OpenFreeMap Dark/Light style URLs, consent gating and legacy CARTO migration.
+- Map load failure, retry and offline fallback.
 - HA unit-system default resolution.
 - Geocoded address label handling.
 - Old member config without new device/address fields.

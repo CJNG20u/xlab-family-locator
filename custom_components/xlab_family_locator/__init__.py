@@ -9,7 +9,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN
+from .const import (
+    CONF_EXTERNAL_TILES_CONSENT,
+    CONF_MAP_ATTRIBUTION,
+    CONF_MAP_SOURCE,
+    DOMAIN,
+    LEGACY_MAP_SOURCE_CARTO,
+    MAP_SOURCE_OPENFREEMAP_DARK,
+    OPENFREEMAP_ATTRIBUTION,
+)
 from .coordinator import FamilyLocatorData
 from .panel import (
     async_register_panel,
@@ -32,8 +40,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+def _migrate_legacy_carto_options(entry: ConfigEntry) -> dict[str, object] | None:
+    """Replace the retired CARTO source and revoke its old tile consent."""
+    if entry.options.get(CONF_MAP_SOURCE) != LEGACY_MAP_SOURCE_CARTO:
+        return None
+    return {
+        **dict(entry.options),
+        CONF_MAP_SOURCE: MAP_SOURCE_OPENFREEMAP_DARK,
+        CONF_EXTERNAL_TILES_CONSENT: False,
+        CONF_MAP_ATTRIBUTION: OPENFREEMAP_ATTRIBUTION,
+    }
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up xLab Family Locator from a config entry."""
+    if (migrated_options := _migrate_legacy_carto_options(entry)) is not None:
+        hass.config_entries.async_update_entry(entry, options=migrated_options)
+
     store = FamilyLocatorStore(hass, entry.entry_id)
     data = FamilyLocatorData(hass, entry, store)
     await data.async_start()

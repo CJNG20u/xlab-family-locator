@@ -18,11 +18,15 @@ export interface GeoJsonFeatureCollection {
   features: GeoJsonFeature[];
 }
 
-const CARTO_TILES = [
-  'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-  'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-  'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-];
+export const OPENFREEMAP_STYLE_URLS = {
+  openfreemap_dark: 'https://tiles.openfreemap.org/styles/dark',
+  openfreemap_light: 'https://tiles.openfreemap.org/styles/liberty',
+} as const;
+
+export const OPENFREEMAP_ATTRIBUTION =
+  '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · ' +
+  '<a href="https://www.openmaptiles.org/">OpenMapTiles</a> · ' +
+  '<a href="https://openfreemap.org/">OpenFreeMap</a>';
 
 /**
  * Build the AMOLED MapLibre style.
@@ -50,26 +54,7 @@ export function createLocatorMapStyle(
     ],
   };
 
-  if (settings.mapSource === 'carto_dark') {
-    style.sources['xlab-basemap'] = {
-      type: 'raster',
-      tiles: CARTO_TILES,
-      tileSize: 256,
-      attribution: settings.mapAttribution || '© OpenStreetMap contributors · CARTO',
-      maxzoom: 20,
-    };
-    style.layers.push({
-      id: 'xlab-basemap-raster',
-      type: 'raster',
-      source: 'xlab-basemap',
-      paint: {
-        'raster-opacity': 0.95,
-        'raster-contrast': 0.15,
-        'raster-resampling': 'linear',
-        'raster-brightness-max': 0.85,
-      },
-    });
-  } else if (settings.mapSource === 'local_tiles' && isTileTemplate(settings.mapTileUrl)) {
+  if (settings.mapSource === 'local_tiles' && isTileTemplate(settings.mapTileUrl)) {
     style.sources['xlab-basemap'] = {
       type: 'raster',
       tiles: [settings.mapTileUrl],
@@ -98,7 +83,23 @@ export function isTileTemplate(url: string): boolean {
 }
 
 export function mapSourceUsesNetwork(settings: Pick<LocatorSettings, 'mapSource'>): boolean {
-  return settings.mapSource === 'carto_dark' || settings.mapSource === 'local_tiles';
+  return settings.mapSource !== 'amoled';
+}
+
+export function isOpenFreeMapSource(source: LocatorSettings['mapSource']): boolean {
+  return source === 'openfreemap_dark' || source === 'openfreemap_light';
+}
+
+export function createMapStyleInput(
+  settings: Pick<LocatorSettings, 'mapSource' | 'mapStyleUrl' | 'mapTileUrl' | 'mapAttribution'>
+): StyleSpecification | string {
+  if (isOpenFreeMapSource(settings.mapSource)) {
+    return (
+      settings.mapStyleUrl ||
+      OPENFREEMAP_STYLE_URLS[settings.mapSource as keyof typeof OPENFREEMAP_STYLE_URLS]
+    );
+  }
+  return createLocatorMapStyle(settings);
 }
 
 export function buildGeofenceCirclePolygon(

@@ -30,6 +30,11 @@ from .const import (
     DEFAULT_STALE_AFTER_MINUTES,
     DEFAULT_UNIT_SYSTEM,
     DOMAIN,
+    LEGACY_MAP_SOURCE_CARTO,
+    MAP_SOURCE_AMOLED,
+    MAP_SOURCE_OPENFREEMAP_DARK,
+    OPENFREEMAP_ATTRIBUTION,
+    OPENFREEMAP_STYLE_URLS,
     VERSION,
 )
 from .models import MemberConfig
@@ -494,15 +499,27 @@ def build_snapshot(
     now = datetime.now(UTC)
     zones = zone_payloads(hass)
     stale_after = int(options.get(CONF_STALE_AFTER_MINUTES, DEFAULT_STALE_AFTER_MINUTES))
-    map_source = str(options.get(CONF_MAP_SOURCE, DEFAULT_MAP_SOURCE))
-    external_tiles_consent = bool(
-        options.get(CONF_EXTERNAL_TILES_CONSENT, DEFAULT_EXTERNAL_TILES_CONSENT)
+    configured_map_source = str(options.get(CONF_MAP_SOURCE, DEFAULT_MAP_SOURCE))
+    legacy_carto = configured_map_source == LEGACY_MAP_SOURCE_CARTO
+    if legacy_carto:
+        configured_map_source = MAP_SOURCE_OPENFREEMAP_DARK
+    external_tiles_consent = (
+        bool(options.get(CONF_EXTERNAL_TILES_CONSENT, DEFAULT_EXTERNAL_TILES_CONSENT))
+        and not legacy_carto
     )
     effective_map_source = (
-        map_source if map_source == "amoled" or external_tiles_consent else "amoled"
+        configured_map_source
+        if configured_map_source == MAP_SOURCE_AMOLED or external_tiles_consent
+        else MAP_SOURCE_AMOLED
     )
     map_tile_url = options.get(CONF_MAP_TILE_URL, DEFAULT_MAP_TILE_URL)
-    map_attribution = options.get(CONF_MAP_ATTRIBUTION, DEFAULT_MAP_ATTRIBUTION)
+    map_style_url = OPENFREEMAP_STYLE_URLS.get(effective_map_source, "")
+    if effective_map_source in OPENFREEMAP_STYLE_URLS:
+        map_attribution = OPENFREEMAP_ATTRIBUTION
+    elif effective_map_source == MAP_SOURCE_AMOLED:
+        map_attribution = ""
+    else:
+        map_attribution = options.get(CONF_MAP_ATTRIBUTION, DEFAULT_MAP_ATTRIBUTION)
     allow_non_admin = bool(
         options.get(CONF_ALLOW_NON_ADMIN_VIEWERS, DEFAULT_ALLOW_NON_ADMIN_VIEWERS)
     )
@@ -541,8 +558,9 @@ def build_snapshot(
             "unitSystem": resolved_unit_system,
             "unitSystemSource": unit_source,
             "mapSource": effective_map_source,
-            "mapSourceConfigured": map_source,
+            "mapSourceConfigured": configured_map_source,
             "externalTilesConsent": external_tiles_consent,
+            "mapStyleUrl": map_style_url,
             "mapTileUrl": map_tile_url,
             "mapAttribution": map_attribution,
             "showTrafficVectors": False,

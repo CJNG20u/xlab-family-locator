@@ -25,6 +25,7 @@ function snapshot(): FamilyLocatorSnapshot {
       mapSource: 'amoled',
       mapSourceConfigured: 'amoled',
       externalTilesConsent: false,
+      mapStyleUrl: '',
       mapTileUrl: '',
       mapAttribution: '',
       showTrafficVectors: false,
@@ -149,16 +150,16 @@ describe('HomeAssistantWsAdapter', () => {
     });
 
     await adapter.updateMapSource({
-      map_source: 'carto_dark',
+      map_source: 'openfreemap_dark',
       map_tile_url: '',
-      map_attribution: '© OpenStreetMap contributors · CARTO',
+      map_attribution: '© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap',
       external_tiles_consent: true,
     });
     expect(hass.callWS).toHaveBeenLastCalledWith({
       type: 'xlab_family_locator/map/set_source',
-      map_source: 'carto_dark',
+      map_source: 'openfreemap_dark',
       map_tile_url: '',
-      map_attribution: '© OpenStreetMap contributors · CARTO',
+      map_attribution: '© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap',
       external_tiles_consent: true,
     });
 

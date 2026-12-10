@@ -81,7 +81,7 @@ async def test_options_flow_requires_local_tile_url(
     assert result["errors"] == {"map_tile_url": "tile_url_required"}
 
 
-async def test_user_flow_can_opt_into_carto_streets(hass: HomeAssistant) -> None:
+async def test_user_flow_can_opt_into_openfreemap_streets(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "http", {})
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(
@@ -95,7 +95,7 @@ async def test_user_flow_can_opt_into_carto_streets(hass: HomeAssistant) -> None
     await hass.async_block_till_done()
 
     assert result["type"] == "create_entry"
-    assert result["options"][CONF_MAP_SOURCE] == "carto_dark"
+    assert result["options"][CONF_MAP_SOURCE] == "openfreemap_dark"
     assert result["options"]["external_tiles_consent"] is True
 
 
@@ -108,9 +108,9 @@ async def test_options_flow_requires_explicit_tile_consent(
         {
             CONF_STALE_AFTER_MINUTES: 15,
             CONF_ALLOW_NON_ADMIN_VIEWERS: False,
-            CONF_MAP_SOURCE: "carto_dark",
+            CONF_MAP_SOURCE: "openfreemap_dark",
             "map_tile_url": "",
-            "map_attribution": "© OpenStreetMap contributors · CARTO",
+            "map_attribution": "© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap",
             "external_tiles_consent": False,
         },
     )

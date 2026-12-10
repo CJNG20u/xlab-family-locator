@@ -214,9 +214,10 @@ export interface NotificationPreferences {
 export interface LocatorSettings {
   unitSystem: UnitSystem;
   unitSystemSource: UnitSystemSource;
-  mapSource: 'amoled' | 'carto_dark' | 'local_tiles';
-  mapSourceConfigured: 'amoled' | 'carto_dark' | 'local_tiles';
+  mapSource: 'amoled' | 'openfreemap_dark' | 'openfreemap_light' | 'local_tiles';
+  mapSourceConfigured: 'amoled' | 'openfreemap_dark' | 'openfreemap_light' | 'local_tiles';
   externalTilesConsent: boolean;
+  mapStyleUrl: string;
   mapTileUrl: string;
   mapAttribution: string;
   showTrafficVectors: boolean;
@@ -370,7 +371,7 @@ export interface SettingsUpdate {
 }
 
 export interface MapSourceUpdate {
-  map_source: 'amoled' | 'carto_dark' | 'local_tiles';
+  map_source: 'amoled' | 'openfreemap_dark' | 'openfreemap_light' | 'local_tiles';
   map_tile_url: string;
   map_attribution: string;
   external_tiles_consent: boolean;

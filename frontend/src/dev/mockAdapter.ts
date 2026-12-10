@@ -164,6 +164,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       mapSource: 'amoled',
       mapSourceConfigured: 'amoled',
       externalTilesConsent: false,
+      mapStyleUrl: '',
       mapTileUrl: '',
       mapAttribution: '',
       showTrafficVectors: false,
@@ -408,6 +409,12 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     this.snapshot.settings.mapTileUrl = patch.map_tile_url;
     this.snapshot.settings.mapAttribution = patch.map_attribution;
     this.snapshot.settings.externalTilesConsent = patch.external_tiles_consent;
+    this.snapshot.settings.mapStyleUrl =
+      this.snapshot.settings.mapSource === 'openfreemap_dark'
+        ? 'https://tiles.openfreemap.org/styles/dark'
+        : this.snapshot.settings.mapSource === 'openfreemap_light'
+          ? 'https://tiles.openfreemap.org/styles/liberty'
+          : '';
     this.emit();
   }
 

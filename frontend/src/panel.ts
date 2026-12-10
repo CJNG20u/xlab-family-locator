@@ -345,7 +345,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
   }
 
   public async updateMapSource(
-    source: 'amoled' | 'carto_dark' | 'local_tiles',
+    source: 'amoled' | 'openfreemap_dark' | 'openfreemap_light' | 'local_tiles',
     externalTilesConsent: boolean,
     tileUrl?: string,
     attribution?: string
@@ -361,7 +361,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.showToast(
         source === 'amoled'
           ? 'Offline AMOLED map enabled'
-          : `${source === 'carto_dark' ? 'CARTO Dark Matter' : 'Self-hosted tiles'} enabled`
+          : `${source === 'openfreemap_dark' ? 'OpenFreeMap Dark' : source === 'openfreemap_light' ? 'OpenFreeMap Light' : 'Self-hosted tiles'} enabled`
       );
     } catch (error) {
       this.showToast(this.errorMessage(error), 'error');

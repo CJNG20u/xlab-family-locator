@@ -4,6 +4,31 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-10
+
+### Added
+
+- OpenFreeMap Dark (`https://tiles.openfreemap.org/styles/dark`) and OpenFreeMap Light (`https://tiles.openfreemap.org/styles/liberty`) vector map styles for MapLibre GL JS.
+- Explicit OpenStreetMap, OpenMapTiles and OpenFreeMap attribution.
+- Clear map-load failure overlay with **Retry** and **Use Offline AMOLED** actions.
+- Provider verification script (`scripts/verify_openfreemap.py`) for both styles, TileJSON and a real vector tile.
+- Map source selection for OpenFreeMap Dark, OpenFreeMap Light, self-hosted XYZ tiles and Offline AMOLED.
+
+### Changed
+
+- Retired the CARTO raster provider because real-world v0.1.1 testing returned “API KEY REQUIRED”.
+- Existing `carto_dark` configurations migrate to `openfreemap_dark` automatically. Their old tile consent is revoked and must be renewed explicitly.
+- Map source labels, setup flow, options flow, settings screen, translations and documentation now use OpenFreeMap.
+- Version bumped to 0.1.2.
+
+### Security
+
+- OpenFreeMap requires no API key, account, subscription or paid plan.
+- External map tiles still require explicit consent.
+- No family names, device IDs, GPS coordinates or GPS history are sent to the map provider; only viewport/tile requests are made.
+- Map source changes remain administrator-only.
+- A failed map provider never silently leaves a broken map; the user can retry or switch to offline AMOLED.
+
 ## [0.1.1] - 2026-12-10
 
 ### Added

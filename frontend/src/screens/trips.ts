@@ -24,6 +24,9 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
           .showGeofences=${snapshot.settings.showPlaceGeofences}
           .showAccuracy=${snapshot.settings.showAccuracy}
           .focusNonce=${panel.tripsFocusNonce}
+          .onUseOfflineMap=${snapshot.viewer.canConfigure
+            ? () => void panel.updateMapSource('amoled', false, '', '')
+            : undefined}
         ></xlab-locator-map>
         <div class="absolute bottom-3 left-3 z-10 rounded-xl border border-white/10 bg-[#0b0e12]/90 px-3 py-2 backdrop-blur-md">
           <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-300">

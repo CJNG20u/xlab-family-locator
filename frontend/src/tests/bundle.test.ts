@@ -46,6 +46,10 @@ describe('production frontend artifact', () => {
     ]) {
       expect(bundle).not.toContain(cdn);
     }
+    expect(bundle).toContain('tiles.openfreemap.org/styles/dark');
+    expect(bundle).toContain('tiles.openfreemap.org/styles/liberty');
+    expect(bundle).not.toContain('cartocdn.com');
+    expect(bundle).not.toContain('CARTO Dark Matter');
     expect(bundle).toContain('safe-area-inset-bottom');
     expect(bundle).toContain('100dvh');
     expect(bundle).toContain('maplibregl-ctrl');

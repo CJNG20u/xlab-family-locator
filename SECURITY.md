@@ -88,7 +88,9 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - No telemetry, analytics or ads.
 - Production bundle contains no mock data and no external JavaScript CDN.
 - MapLibre worker, fonts, CSS and JavaScript are bundled locally.
-- External map tiles and self-hosted tile URLs are opt-in and documented. No tile request is made until explicit consent is recorded.
+- OpenFreeMap Dark/Light and self-hosted tile URLs are opt-in and documented. No tile request is made until explicit consent is recorded. OpenFreeMap requires no account or API key.
+- Legacy CARTO configurations migrate to OpenFreeMap Dark with consent revoked; the user must explicitly approve the new provider.
+- Only viewport/tile requests are sent to OpenFreeMap. Family names, device IDs, GPS coordinates and location history are never sent to the map provider.
 - Request Location Update is administrator-only, rate-limited server-side (60 s minimum, 5/hour), and uses the native Companion notification channel.
 - Native enrollment is restricted to devices registered by the official Home Assistant `mobile_app` integration.
 - Readable addresses come from the Companion geocoded-location sensor; xLab does not reverse-geocode GPS itself.
@@ -101,7 +103,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Non-admin viewer access is all-or-nothing for the entire snapshot in 0.1.x.
 - No per-member viewer permissions or per-member history deletion yet.
 - Request Location Update may be delayed or ignored by the Android/iOS Companion app, especially in the background.
-- Optional external map tiles reveal the viewed map area to the tile provider.
+- Optional external map tiles reveal the viewed map area and requesting IP to OpenFreeMap or a self-hosted tile provider.
 - No security audit has been completed. v0.9.0 is reserved for an independent security audit.
 - No physical Android/iOS device testing has been performed for 0.1.x.
 
