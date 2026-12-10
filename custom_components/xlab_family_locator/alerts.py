@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -48,9 +49,18 @@ def _number(value: object, name: str, minimum: float, maximum: float) -> float:
         number = float(value)
     except (TypeError, ValueError) as err:
         raise AlertValidationError(f"{name} must be a number") from err
+    if not math.isfinite(number):
+        raise AlertValidationError(f"{name} must be finite")
     if number < minimum or number > maximum:
         raise AlertValidationError(f"{name} is out of range")
     return number
+
+
+def _integer(value: object, name: str, minimum: int, maximum: int) -> int:
+    number = _number(value, name, minimum, maximum)
+    if not number.is_integer():
+        raise AlertValidationError(f"{name} must be a whole number")
+    return int(number)
 
 
 def _time(value: object, name: str, *, required: bool) -> str | None:
@@ -328,17 +338,15 @@ class AlertRule:
         battery_threshold: int | None = None
         unavailable_minutes: int | None = None
         if alert_type == "low_battery":
-            battery_threshold = int(
-                _number(data.get("battery_threshold", 15), "battery_threshold", 1, 100)
+            battery_threshold = _integer(
+                data.get("battery_threshold", 15), "battery_threshold", 1, 100
             )
         if alert_type in ("location_unavailable", "location_restored"):
-            unavailable_minutes = int(
-                _number(
-                    data.get("unavailable_minutes", 30),
-                    "unavailable_minutes",
-                    5,
-                    1440,
-                )
+            unavailable_minutes = _integer(
+                data.get("unavailable_minutes", 30),
+                "unavailable_minutes",
+                5,
+                1440,
             )
 
         active_start = _time(data.get("active_start"), "active_start", required=False)

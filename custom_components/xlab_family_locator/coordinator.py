@@ -85,6 +85,7 @@ class FamilyLocatorData:
         self.trip_manager = TripManager(hass, self._trip_store)
         self._alert_store = AlertStore(hass, entry.entry_id)
         self.alert_manager = AlertManager(hass, self._alert_store)
+        self.alert_manager.bind_member_provider(lambda: self.store.members)
         self._alert_eval_cancel: Callable[[], None] | None = None
         self._alert_eval_task: Any = None
         self._recover_task: Any = None

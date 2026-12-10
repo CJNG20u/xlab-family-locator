@@ -209,7 +209,7 @@ export function renderAlerts(panel: XlabFamilyLocatorPanel): TemplateResult {
               <div class="text-[11px] text-zinc-400">Notification recipients</div>
               <div class="flex flex-wrap gap-1.5">
                 ${panel.notificationTargets.length > 0
-                  ? panel.notificationTargets.map((target) => html`<button type="button" role="switch" aria-checked=${panel.alertRecipientIds.includes(target.memberId) ? 'true' : 'false'} ?disabled=${!target.available || !target.consentGiven} @click=${() => panel.toggleAlertRecipient(target.memberId)} class="min-h-[32px] rounded-lg border px-2.5 text-[11px] ${panel.alertRecipientIds.includes(target.memberId) ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-zinc-400'} ${!target.available || !target.consentGiven ? 'opacity-40' : ''}">${target.name} · ${target.available ? target.platform : 'no Companion target'}</button>`)
+                  ? panel.notificationTargets.map((target) => html`<button type="button" role="switch" aria-checked=${panel.alertRecipientIds.includes(target.memberId) ? 'true' : 'false'} ?disabled=${!target.available || !target.consentGiven} @click=${() => panel.toggleAlertRecipient(target.memberId)} class="min-h-[32px] rounded-lg border px-2.5 text-[11px] ${panel.alertRecipientIds.includes(target.memberId) ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-zinc-400'} ${!target.available || !target.consentGiven ? 'opacity-40' : ''}">${target.name} · ${target.available ? target.platform : target.reason ?? 'no Companion target'}</button>`)
                   : panel.snapshot!.members.map((member) => html`<button type="button" role="switch" aria-checked=${panel.alertRecipientIds.includes(member.id) ? 'true' : 'false'} @click=${() => panel.toggleAlertRecipient(member.id)} class="min-h-[32px] rounded-lg border px-2.5 text-[11px] ${panel.alertRecipientIds.includes(member.id) ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-zinc-400'}">${member.name}</button>`)}
               </div>
               ${panel.notificationTargetsLoading ? html`<p class="text-[11px] text-zinc-500">Discovering Companion notification targets…</p>` : nothing}
@@ -274,7 +274,9 @@ export function renderAlerts(panel: XlabFamilyLocatorPanel): TemplateResult {
                       </div>
                     </div>`
                   : nothing}
-                ${panel.alertTestStatus ? html`<p class="mt-2 text-[11px] text-zinc-500">${panel.alertTestStatus}</p>` : nothing}
+                ${panel.alertTestStatus[alert.id]
+                  ? html`<p class="mt-2 rounded-lg border ${(panel.alertTestStatus[alert.id] ?? '').startsWith('failed') ? 'border-rose-500/25 bg-rose-950/20 text-rose-200' : 'border-white/[0.06] bg-black/40 text-zinc-400'} px-2 py-1.5 text-[11px]">${panel.alertTestStatus[alert.id]}</p>`
+                  : nothing}
               </div>`;
             })}
       </section>

@@ -128,7 +128,7 @@ Reports are acknowledged on a best-effort basis. The maintainer will coordinate 
 - Native Companion push delivery cannot be confirmed by the integration. A successful service call only means Home Assistant accepted the request.
 - Android/iOS push infrastructure, OS notification permissions, do-not-disturb and battery settings can delay or suppress notifications.
 - Deep-link behaviour is platform-dependent and has not been physically validated for every Android/iOS release.
-- Scheduled alerts require Home Assistant to be running and may miss an occurrence during downtime.
+- Scheduled alerts require Home Assistant to be running. After a reload after the scheduled time, the integration reports that the event could not be confirmed rather than claiming a missed arrival or departure.
 - Deleting integration-owned trip records does not delete Home Assistant Recorder history.
 - Request Location Update may be delayed or ignored by the Android/iOS Companion app, especially in the background.
 - Optional external map tiles reveal the viewed map area and requesting IP to OpenFreeMap or a self-hosted tile provider.

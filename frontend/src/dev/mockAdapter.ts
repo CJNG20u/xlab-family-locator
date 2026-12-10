@@ -359,7 +359,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.3.0-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.3.1-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -786,6 +786,7 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
         platform: 'android',
         deviceModel: 'Demo Phone',
         available: true,
+        reason: null,
         consentGiven: true,
       },
     ];

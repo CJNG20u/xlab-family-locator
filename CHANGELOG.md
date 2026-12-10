@@ -4,6 +4,36 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-10
+
+### Fixed
+
+- Location-unavailable rules now reset their per-rule active state after recovery, so a later loss can trigger again.
+- Stale-location duration is calculated from the actual last GPS update rather than the first moment staleness was observed.
+- Location-restored rules now arm and fire independently of location-unavailable rules.
+- Paused rules and cooldowns no longer leave threshold state permanently stuck.
+- Geofence membership is tracked independently for every native zone and custom place. Entering a smaller overlapping place no longer produces a false departure from a larger place.
+- Boundary hysteresis now uses separate inside/outside thresholds with a place-radius exit buffer.
+- Geofence transitions require at least two fresh fixes plus dwell time; stale GPS during a dwell period resets the candidate.
+- Confirmed geofence membership is baselined after restart/reload to prevent false arrival storms.
+- Notification delivery re-reads live member and recipient consent/sharing immediately before every send, including test notifications.
+- Pending recipient deliveries stop when participant consent or sharing is revoked mid-delivery.
+- Notification target discovery returns a clear troubleshooting reason when no official Companion notify target is available.
+- Server-side validation rejects NaN, infinity, invalid coordinates, out-of-range radius, non-integer battery thresholds, invalid cooldowns/grace periods and malformed schedule times.
+- Scheduled alerts wait briefly for a fresh fix before declaring an unconfirmed stale result.
+- Scheduled alerts reloaded after the scheduled time report that the event could not be confirmed instead of claiming a missed arrival/departure.
+- Alert UI now reports test-notification failures with reasons, keeps status per rule and asks for confirmation before clearing history.
+
+### Changed
+
+- Version bumped to 0.3.1.
+- Alert documents and security notes now describe per-place membership, recovery rearming and immediate pre-delivery checks.
+
+### Tests
+
+- Backend: 136 tests, including repeated location loss/recovery, independent restored rules, true stale thresholds, overlapping geofences, stale GPS during dwell, mid-delivery consent revocation, unauthorized recipients, invalid numeric inputs, scheduled deduplication, reload-after-schedule safety and restart baselining.
+- Frontend: 33 tests, including the functional alert/place screens and existing trip/map behavior.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

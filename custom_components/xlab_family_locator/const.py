@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.3.0"
+VERSION: Final = "0.3.1"
 
 # Storage
 STORAGE_VERSION: Final = 1
@@ -198,7 +198,7 @@ WS_ALERTS_HISTORY_CLEAR: Final = f"{DOMAIN}/alerts/history/clear"
 WS_ALERTS_TEST: Final = f"{DOMAIN}/alerts/test"
 WS_NOTIFICATION_TARGETS: Final = f"{DOMAIN}/notifications/targets"
 
-# Snapshot capability flags. Features that are not implemented in 0.3.0
+# Snapshot capability flags. Features that are not implemented in 0.3.1
 # must remain false so the frontend can disable them explicitly.
 CAPABILITIES: Final[dict[str, bool]] = {
     "liveLocations": True,

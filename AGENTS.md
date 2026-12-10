@@ -236,12 +236,14 @@ These are release blockers, not suggestions.
 
 - Alerts are local, event-driven and persisted in a separate integration-owned store.
 - Native HA zones are read-only. Custom places are integration-owned and must be labelled distinctly.
-- Geofence transitions require fresh coordinates, acceptable accuracy and dwell-time persistence. GPS drift must not fire arrivals or departures.
+- Geofence membership is tracked independently per place. Overlapping places must not produce false departures. Transitions require multiple fresh fixes, acceptable accuracy, a separate exit buffer and dwell-time persistence. Stale GPS gaps reset candidates. GPS drift must not fire arrivals or departures.
 - Unavailable/unknown/stale locations never imply departure. Baseline confirmed zone state after restart to avoid false alerts.
 - Scheduled alerts use the Home Assistant timezone, support weekdays, exceptions, grace periods, midnight-crossing windows and fire at most once per occurrence.
 - Battery alerts trigger on threshold crossings and reset after recovery or charging.
+- Location-health stale duration is measured from the actual last GPS update. Unavailable-rule active state resets on recovery so later losses can alert again. Restored rules arm independently of unavailable rules. Cooldowns and paused rules are respected.
 - Location-health alerts distinguish stale updates from unavailable trackers and never claim a phone is powered off.
-- Notification recipients are enrolled members with official Companion targets. Notification history records requested/sent-to-service/partial/failed/skipped, never confirmed delivery.
+- Notification recipients are enrolled members with official Companion targets. Current member/recipient consent and sharing are re-read immediately before every send, including test notifications; pending sends stop on revocation. Notification history records requested/sent-to-service/partial/failed/skipped, never confirmed delivery.
+- Reject NaN/infinite values, invalid coordinates, radius, thresholds, cooldowns, grace periods and schedule formats server-side.
 - Alert history is bounded, local and never modifies Recorder.
 
 ---
@@ -358,7 +360,9 @@ Every release candidate must pass:
 - Arrival/departure hysteresis, drift, overlapping zones, stale/unavailable handling and restart baselining.
 - Scheduled weekday/timezone/midnight-window evaluation and once-per-occurrence behavior.
 - Battery threshold crossing/recovery/charging, notification cooldown and service failure history.
-- Consent revocation before delivery and viewer denial for alert creation/history.
+- Consent revocation before and during delivery, unauthorized recipients, test-notification authorization and viewer denial for alert creation/history.
+- Repeated location loss/recovery, independent restored rules, actual stale-duration thresholds and invalid numeric inputs.
+- Independent overlapping-geofence membership, boundary drift and stale GPS during dwell.
 - Trip distance aggregation, partial totals and impossible speed sanitization.
 - HA unit-system default resolution.
 - Geocoded address label handling.
@@ -423,6 +427,13 @@ Do not expand beyond v0.3.x in this release line. Do not simulate unfinished fea
 ---
 
 ## 13. Roadmap
+
+### v0.3.1 — implemented
+- Location-health rearming, per-rule recovery state and true last-GPS stale duration.
+- Independent per-place geofence membership with overlapping-place and dwell fixes.
+- Immediate pre-delivery consent/recipient checks and target troubleshooting reasons.
+- Server-side NaN/infinite/integer validation.
+- Scheduled-alert reload/downtime evidence safeguards and UI confirmation/test feedback polish.
 
 ### v0.3.0 — implemented
 - Smart alerts and native Companion notifications.

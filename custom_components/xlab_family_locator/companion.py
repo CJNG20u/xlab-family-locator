@@ -360,7 +360,10 @@ async def async_send_companion_notification(
     """
     target = resolve_notify_target(hass, member)
     if target is None:
-        return False, "Companion notification target unavailable"
+        return (
+            False,
+            "No available official Companion notify target. Open the Companion app, enable notifications, and reload the integration.",
+        )
     payload: dict[str, Any] = {"title": title, "message": message}
     if data:
         payload["data"] = data
@@ -376,7 +379,10 @@ async def async_send_companion_notification(
             return True, None
         service = resolve_notify_service(hass, member)
         if service is None:
-            return False, "Companion notification service unavailable"
+            return (
+                False,
+                "The Companion notify service is not registered. Reload Home Assistant after enabling notifications.",
+            )
         await hass.services.async_call(
             "notify",
             service,

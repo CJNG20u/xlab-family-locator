@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,11 +37,12 @@ from .const import (
     SCHEDULED_ALERT_TYPES,
 )
 from .models import MemberConfig
-from .state import member_payload, zone_payloads
+from .state import haversine_meters, member_payload, zone_payloads
 
 _LOGGER = logging.getLogger(__name__)
 
 MAX_SCHEDULE_LATENESS = timedelta(hours=6)
+SCHEDULED_EVIDENCE_WAIT = timedelta(minutes=10)
 BATTERY_RECOVERY_MARGIN = 5
 
 
@@ -50,6 +52,15 @@ class AlertManager:
     def __init__(self, hass: HomeAssistant, store: AlertStore) -> None:
         self.hass = hass
         self.store = store
+        self._member_provider: Callable[[], list[MemberConfig]] | None = None
+        self._started_at = datetime.now(UTC)
+
+    def bind_member_provider(self, provider: Callable[[], list[MemberConfig]]) -> None:
+        """Bind a live member lookup for pre-delivery authorization checks."""
+        self._member_provider = provider
+
+    def _live_members(self, fallback: list[MemberConfig]) -> list[MemberConfig]:
+        return self._member_provider() if self._member_provider is not None else fallback
 
     @property
     def custom_places(self) -> list[dict[str, Any]]:
@@ -67,6 +78,7 @@ class AlertManager:
         return places
 
     async def async_start(self, members: list[MemberConfig], options: dict[str, Any]) -> None:
+        self._started_at = datetime.now(UTC)
         await self.store.async_load()
         self.store.purge_history(
             int(
@@ -120,10 +132,29 @@ class AlertManager:
             )
             zone = self.store.runtime_for_member(member.id)
             zone["initialized"] = True
-            zone["confirmed_place_id"] = payload.get("zoneId")
-            zone["candidate_place_id"] = None
-            zone["candidate_since"] = None
             zone["last_location_iso"] = payload.get("locationUpdatedIso")
+            memberships: dict[str, Any] = {}
+            location = payload.get("location")
+            for place in places:
+                inside = False
+                if location is not None:
+                    inside = haversine_meters(
+                        float(location["lat"]),
+                        float(location["lng"]),
+                        float(place["lat"]),
+                        float(place["lng"]),
+                    ) <= float(place["radiusMeters"])
+                memberships[str(place["id"])] = {
+                    "inside": inside,
+                    "candidate": None,
+                    "candidate_since": None,
+                    "candidate_samples": 0,
+                    "last_seen": now.isoformat(),
+                }
+            zone["memberships"] = memberships
+            zone.pop("confirmed_place_id", None)
+            zone.pop("candidate_place_id", None)
+            zone.pop("candidate_since", None)
             health = self.store.health_for_member(member.id)
             health["bad_since"] = None
             health["unavailable_alerted"] = False
@@ -288,21 +319,48 @@ class AlertManager:
         options: dict[str, Any],
         now: datetime,
     ) -> None:
-        location = payload.get("location")
         runtime = self.store.runtime_for_member(member.id)
+        memberships = runtime.get("memberships")
+        if not isinstance(memberships, dict):
+            runtime["memberships"] = {}
+            memberships = runtime["memberships"]
         if not runtime.get("initialized"):
             runtime["initialized"] = True
-            runtime["confirmed_place_id"] = payload.get("zoneId")
-            runtime["candidate_place_id"] = None
-            runtime["candidate_since"] = None
+            for place in places:
+                location = payload.get("location")
+                inside = False
+                if location is not None:
+                    inside = haversine_meters(
+                        float(location["lat"]),
+                        float(location["lng"]),
+                        float(place["lat"]),
+                        float(place["lng"]),
+                    ) <= float(place["radiusMeters"])
+                memberships[str(place["id"])] = {
+                    "inside": inside,
+                    "candidate": None,
+                    "candidate_since": None,
+                    "candidate_samples": 0,
+                    "last_seen": now.isoformat(),
+                }
             return
-        if location is None or payload.get("signalQuality") != "live":
+
+        active_place_ids = {str(place["id"]) for place in places}
+        for place_id in list(memberships):
+            if place_id not in active_place_ids:
+                memberships.pop(place_id, None)
+
+        location = payload.get("location")
+        quality = payload.get("signalQuality")
+        if location is None or quality != "live":
+            self._clear_geofence_candidates(memberships)
             return
-        accuracy = location.get("accuracyMeters")
+        accuracy = float(location.get("accuracyMeters") or 0)
         max_accuracy = float(
             options.get(CONF_ALERT_MAX_ACCURACY_METERS, DEFAULT_ALERT_MAX_ACCURACY_METERS)
         )
-        if accuracy is not None and accuracy > max_accuracy:
+        if accuracy > max_accuracy:
+            self._clear_geofence_candidates(memberships)
             return
 
         last_iso = payload.get("locationUpdatedIso")
@@ -315,44 +373,95 @@ class AlertManager:
                 pass
         runtime["last_location_iso"] = last_iso
 
-        current_place = payload.get("zoneId")
-        confirmed = runtime.get("confirmed_place_id")
-        if current_place == confirmed:
-            runtime["candidate_place_id"] = None
-            runtime["candidate_since"] = None
-            return
-
-        if runtime.get("candidate_place_id") != current_place:
-            runtime["candidate_place_id"] = current_place
-            runtime["candidate_since"] = now.isoformat()
-            return
-
         dwell = int(
             options.get(
                 CONF_ALERT_GEOFENCE_DWELL_MINUTES,
                 DEFAULT_ALERT_GEOFENCE_DWELL_MINUTES,
             )
         )
-        try:
-            candidate_since = datetime.fromisoformat(str(runtime["candidate_since"]))
-        except (TypeError, ValueError):
-            runtime["candidate_since"] = now.isoformat()
-            return
-        if (now - candidate_since).total_seconds() < dwell * 60:
-            return
+        max_candidate_gap = max(300, dwell * 120)
+        for place in places:
+            place_id = str(place["id"])
+            distance = haversine_meters(
+                float(location["lat"]),
+                float(location["lng"]),
+                float(place["lat"]),
+                float(place["lng"]),
+            )
+            radius = float(place["radiusMeters"])
+            exit_buffer = max(15.0, min(60.0, radius * 0.1))
+            inside_now = distance <= radius + accuracy
+            outside_now = distance > radius + exit_buffer + accuracy
+            membership = memberships.setdefault(
+                place_id,
+                {
+                    "inside": False,
+                    "candidate": None,
+                    "candidate_since": None,
+                    "candidate_samples": 0,
+                    "last_seen": now.isoformat(),
+                },
+            )
+            inside = bool(membership.get("inside"))
 
-        runtime["confirmed_place_id"] = current_place
-        runtime["candidate_place_id"] = None
-        runtime["candidate_since"] = None
-        self.store.async_delay_save()
-        if confirmed:
-            await self._fire_place_rules(
-                "departure", str(confirmed), member, members, places, options, now
-            )
-        if current_place:
-            await self._fire_place_rules(
-                "arrival", str(current_place), member, members, places, options, now
-            )
+            if inside_now == inside or (not inside_now and not outside_now):
+                membership["candidate"] = None
+                membership["candidate_since"] = None
+                membership["candidate_samples"] = 0
+                membership["last_seen"] = now.isoformat()
+                continue
+
+            desired = inside_now
+            if membership.get("candidate") != desired:
+                membership["candidate"] = desired
+                membership["candidate_since"] = now.isoformat()
+                membership["candidate_samples"] = 1
+                membership["last_seen"] = now.isoformat()
+                continue
+
+            try:
+                last_seen = datetime.fromisoformat(str(membership.get("last_seen")))
+            except (TypeError, ValueError):
+                last_seen = now
+            if (now - last_seen).total_seconds() > max_candidate_gap:
+                membership["candidate_since"] = now.isoformat()
+                membership["candidate_samples"] = 1
+                membership["last_seen"] = now.isoformat()
+                continue
+            membership["candidate_samples"] = int(membership.get("candidate_samples") or 0) + 1
+            membership["last_seen"] = now.isoformat()
+            try:
+                candidate_since = datetime.fromisoformat(str(membership["candidate_since"]))
+            except (TypeError, ValueError):
+                membership["candidate_since"] = now.isoformat()
+                continue
+            if (
+                membership["candidate_samples"] < 2
+                or (now - candidate_since).total_seconds() < dwell * 60
+            ):
+                continue
+
+            membership["inside"] = desired
+            membership["candidate"] = None
+            membership["candidate_since"] = None
+            membership["candidate_samples"] = 0
+            self.store.async_delay_save()
+            if desired:
+                await self._fire_place_rules(
+                    "arrival", place_id, member, members, places, options, now
+                )
+            else:
+                await self._fire_place_rules(
+                    "departure", place_id, member, members, places, options, now
+                )
+
+    @staticmethod
+    def _clear_geofence_candidates(memberships: dict[str, Any]) -> None:
+        for membership in memberships.values():
+            if isinstance(membership, dict):
+                membership["candidate"] = None
+                membership["candidate_since"] = None
+                membership["candidate_samples"] = 0
 
     async def _fire_place_rules(
         self,
@@ -383,8 +492,8 @@ class AlertManager:
     ) -> None:
         health = self.store.health_for_member(member.id)
         quality = payload.get("signalQuality")
-        age_minutes: float | None = None
         updated = payload.get("locationUpdatedIso")
+        age_minutes: float | None = None
         if updated:
             try:
                 age_minutes = max(
@@ -393,45 +502,66 @@ class AlertManager:
                 )
             except ValueError:
                 age_minutes = None
-        bad = quality in ("unavailable", "unknown") or (
-            quality == "stale" and age_minutes is not None
-        )
-        if bad and health.get("bad_since") is None:
-            health["bad_since"] = now.isoformat()
+
+        bad = quality in ("unavailable", "unknown", "stale")
         if not bad:
-            was_alerted = bool(health.get("unavailable_alerted"))
-            health["bad_since"] = None
-            health["unavailable_alerted"] = False
-            if was_alerted:
-                for rule in self.store.alerts:
-                    if rule.alert_type == "location_restored" and rule.member_id == member.id:
-                        await self._fire_rule(
-                            rule,
-                            member,
-                            members,
-                            places,
-                            options,
-                            now,
-                            message_override=(
-                                f"{self._first_name(member)}'s location updates have resumed."
-                            ),
-                        )
+            await self._recover_health(member, members, places, options, now)
             return
 
-        try:
-            bad_since = datetime.fromisoformat(str(health.get("bad_since")))
-        except (TypeError, ValueError):
-            health["bad_since"] = now.isoformat()
-            return
-        bad_minutes = (now - bad_since).total_seconds() / 60
+        if age_minutes is None:
+            if health.get("bad_since") is None:
+                health["bad_since"] = now.isoformat()
+                self.store.async_delay_save()
+                return
+            try:
+                bad_since = datetime.fromisoformat(str(health["bad_since"]))
+            except ValueError:
+                health["bad_since"] = now.isoformat()
+                return
+            age_minutes = max(0.0, (now - bad_since).total_seconds() / 60)
+
         for rule in self.store.alerts:
-            if rule.alert_type != "location_unavailable" or rule.member_id != member.id:
+            if rule.member_id != member.id:
                 continue
             threshold = rule.unavailable_minutes or 30
             state = self.store.runtime_for_alert(rule.id)
-            if bad_minutes >= threshold and not state.get("location_active"):
-                state["location_active"] = True
-                health["unavailable_alerted"] = True
+            if rule.alert_type == "location_unavailable":
+                if age_minutes >= threshold and not state.get("location_active"):
+                    result = await self._fire_rule(
+                        rule,
+                        member,
+                        members,
+                        places,
+                        options,
+                        now,
+                        message_override=self._health_message(
+                            member, quality, age_minutes, threshold
+                        ),
+                    )
+                    if result != "skipped":
+                        state["location_active"] = True
+                        health["unavailable_alerted"] = True
+            elif rule.alert_type == "location_restored" and age_minutes >= threshold:
+                state["restored_armed"] = True
+
+    async def _recover_health(
+        self,
+        member: MemberConfig,
+        members: list[MemberConfig],
+        places: list[dict[str, Any]],
+        options: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        health = self.store.health_for_member(member.id)
+        health["bad_since"] = None
+        for rule in self.store.alerts:
+            if rule.member_id != member.id:
+                continue
+            state = self.store.runtime_for_alert(rule.id)
+            if rule.alert_type == "location_unavailable":
+                state["location_active"] = False
+            elif rule.alert_type == "location_restored" and state.get("restored_armed"):
+                state["restored_armed"] = False
                 await self._fire_rule(
                     rule,
                     member,
@@ -439,8 +569,12 @@ class AlertManager:
                     places,
                     options,
                     now,
-                    message_override=self._health_message(member, quality, age_minutes, threshold),
+                    message_override=(
+                        f"{self._first_name(member)}'s location updates have resumed."
+                    ),
                 )
+        health["unavailable_alerted"] = False
+        self.store.async_delay_save()
 
     async def _evaluate_battery(
         self,
@@ -503,6 +637,17 @@ class AlertManager:
             state = self.store.runtime_for_alert(rule.id)
             if state.get("last_schedule_key") == key:
                 continue
+            quality = payload.get("signalQuality")
+            if quality in ("unavailable", "unknown", "stale") and local_now < scheduled + max(
+                timedelta(minutes=rule.grace_minutes),
+                SCHEDULED_EVIDENCE_WAIT,
+            ):
+                # Wait briefly for a fresh fix before deciding.
+                continue
+            started_local = dt_util.as_local(self._started_at)
+            restarted_after_schedule = started_local > scheduled + timedelta(
+                minutes=rule.grace_minutes
+            )
             place = self._find_place(places, rule.place_id)
             place_name = place["name"] if place else "the selected place"
             include_place = bool(
@@ -513,8 +658,13 @@ class AlertManager:
             )
             display_place = place_name if include_place else "a saved place"
             incoming = payload.get("zoneId") == rule.place_id
-            quality = payload.get("signalQuality")
-            if quality in ("unavailable", "unknown", "stale"):
+            if restarted_after_schedule:
+                message = (
+                    f"{self._first_name(member)}'s arrival or departure at "
+                    f"{display_place} by {self._clock(scheduled)} could not be "
+                    "confirmed because xLab was reloaded after the scheduled time."
+                )
+            elif quality in ("unavailable", "unknown", "stale"):
                 action = (
                     "arrival at" if rule.alert_type == "scheduled_arrival" else "departure from"
                 )
@@ -577,8 +727,15 @@ class AlertManager:
                 elapsed = 1e9
             if elapsed < rule.cooldown_minutes * 60:
                 return "skipped"
-        if member.consent_given is False or member.sharing_enabled is False:
+        live_members = self._live_members(members)
+        live_member = next((item for item in live_members if item.id == member.id), None)
+        if (
+            live_member is None
+            or live_member.consent_given is False
+            or live_member.sharing_enabled is False
+        ):
             return "skipped"
+        member = live_member
 
         place = self._find_place(places, rule.place_id)
         place_name = place["name"] if place else None
@@ -591,7 +748,19 @@ class AlertManager:
         sent = 0
         failures: list[str] = []
         for recipient_id in rule.recipient_member_ids:
-            recipient = next((item for item in members if item.id == recipient_id), None)
+            live_members = self._live_members(members)
+            live_rule = self.store.get_alert(rule.id)
+            live_member = next((item for item in live_members if item.id == member.id), None)
+            if (
+                live_rule is None
+                or live_rule.paused
+                or live_member is None
+                or live_member.consent_given is False
+                or live_member.sharing_enabled is False
+            ):
+                failures.append("Authorization revoked before delivery")
+                break
+            recipient = next((item for item in live_members if item.id == recipient_id), None)
             if recipient is None or not recipient.consent_given:
                 failures.append("Recipient unavailable")
                 continue
@@ -696,6 +865,9 @@ class AlertManager:
                     "platform": member.platform,
                     "deviceModel": member.device_model,
                     "available": target is not None,
+                    "reason": None
+                    if target is not None
+                    else "No available official Companion notify target. Open the Companion app, enable notifications, and reload the integration.",
                     "consentGiven": member.consent_given,
                 }
             )
@@ -740,14 +912,29 @@ class AlertManager:
         rule = self.store.get_alert(alert_id)
         if rule is None:
             raise KeyError("alert_not_found")
-        member = next((item for item in members if item.id == rule.member_id), None)
+        live_members = self._live_members(members)
+        member = next((item for item in live_members if item.id == rule.member_id), None)
         if member is None:
             raise KeyError("member_not_found")
+        if not member.consent_given or not member.sharing_enabled:
+            raise AlertValidationError("Participant consent or sharing is currently disabled")
         sent = 0
         failures: list[str] = []
         message = f"Test notification for {rule.name}."
         for recipient_id in rule.recipient_member_ids:
-            recipient = next((item for item in members if item.id == recipient_id), None)
+            live_members = self._live_members(members)
+            live_rule = self.store.get_alert(rule.id)
+            live_member = next((item for item in live_members if item.id == rule.member_id), None)
+            if (
+                live_rule is None
+                or live_rule.paused
+                or live_member is None
+                or not live_member.consent_given
+                or not live_member.sharing_enabled
+            ):
+                failures.append("Authorization revoked before delivery")
+                break
+            recipient = next((item for item in live_members if item.id == recipient_id), None)
             if recipient is None or not recipient.consent_given:
                 failures.append("Recipient unavailable")
                 continue

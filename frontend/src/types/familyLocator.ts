@@ -291,6 +291,7 @@ export interface NotificationTarget {
   platform: 'android' | 'ios' | 'other';
   deviceModel: string;
   available: boolean;
+  reason: string | null;
   consentGiven: boolean;
 }
 

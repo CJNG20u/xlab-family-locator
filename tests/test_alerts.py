@@ -386,6 +386,7 @@ async def test_scheduled_arrival_and_departure_fire_once_per_occurrence(
     person = member()
     set_location(hass, 45.4, -122.7)
     manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
@@ -412,6 +413,7 @@ async def test_scheduled_departure_reports_still_present(
     person = member()
     set_location(hass, 45.5001, -122.6001)
     manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
@@ -435,6 +437,7 @@ async def test_weekday_exclusion_prevents_scheduled_alert(
     person = member()
     set_location(hass, 45.4, -122.7)
     manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
@@ -508,6 +511,7 @@ async def test_scheduled_unknown_location_does_not_claim_absence(
     person = member()
     set_location(hass, 45.4, -122.7)
     manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
     place = await add_place(manager)
     local_now = dt_util.now()
     scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
@@ -521,7 +525,9 @@ async def test_scheduled_unknown_location_does_not_claim_absence(
         cooldown_minutes=0,
     )
     hass.states.async_set("device_tracker.phone", "unknown", {})
-    await manager.async_evaluate_member(person, [person], options(), datetime.now(UTC))
+    await manager.async_evaluate_member(
+        person, [person], options(), datetime.now(UTC) + timedelta(minutes=11)
+    )
     assert len(notifications) == 1
     message = notifications[0]["message"].lower()
     assert "could not be confirmed" in message
@@ -590,3 +596,352 @@ def test_alert_history_clear_and_retention(hass: HomeAssistant) -> None:
     assert len(store.history) == 1
     assert store.clear_history() == 1
     assert store.history == []
+
+
+async def test_overlapping_geofences_track_membership_independently(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.55, -122.65)
+    manager = await setup_manager(hass, [person])
+    large = await manager.async_add_place(
+        {
+            "name": "Large",
+            "lat": 45.5,
+            "lng": -122.6,
+            "radius_meters": 500,
+            "icon": "mdi:map-marker",
+        }
+    )
+    small = await manager.async_add_place(
+        {
+            "name": "Small",
+            "lat": 45.5,
+            "lng": -122.6,
+            "radius_meters": 100,
+            "icon": "mdi:map-marker",
+        }
+    )
+    await add_rule(manager, [person], large.id, "arrival")
+    await add_rule(manager, [person], large.id, "departure")
+    await add_rule(manager, [person], small.id, "arrival")
+    await add_rule(manager, [person], small.id, "departure")
+    now = datetime.now(UTC)
+    set_location(hass, 45.502, -122.602)  # inside large, outside small
+    for offset in (0, 1):
+        await manager.async_evaluate_member(
+            person, [person], options(), now + timedelta(seconds=offset)
+        )
+    assert [call["message"].rsplit(" at ", 1)[0] for call in notifications] == [
+        "Rosy arrived at Large"
+    ]
+
+    set_location(hass, 45.5, -122.6)  # enters small; remains inside large
+    for offset in (2, 3):
+        await manager.async_evaluate_member(
+            person, [person], options(), now + timedelta(seconds=offset)
+        )
+    assert [call["message"].rsplit(" at ", 1)[0] for call in notifications] == [
+        "Rosy arrived at Large",
+        "Rosy arrived at Small",
+    ]
+
+    set_location(hass, 45.55, -122.65)
+    for offset in (4, 5):
+        await manager.async_evaluate_member(
+            person, [person], options(), now + timedelta(seconds=offset)
+        )
+    assert [call["message"].rsplit(" at ", 1)[0] for call in notifications] == [
+        "Rosy arrived at Large",
+        "Rosy arrived at Small",
+        "Rosy left Large",
+        "Rosy left Small",
+    ]
+
+
+async def test_stale_gps_during_dwell_requires_fresh_evidence(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.4, -122.7)
+    manager = await setup_manager(hass, [person], alert_geofence_dwell_minutes=2)
+    place = await add_place(manager)
+    await add_rule(manager, [person], place.id, "arrival")
+    now = datetime.now(UTC)
+    set_location(hass, 45.5001, -122.6001)
+    await manager.async_evaluate_member(
+        person, [person], options(alert_geofence_dwell_minutes=2), now
+    )
+    hass.states.async_set("device_tracker.phone", "unavailable", {})
+    await manager.async_evaluate_member(
+        person,
+        [person],
+        options(alert_geofence_dwell_minutes=2),
+        now + timedelta(minutes=1),
+    )
+    set_location(hass, 45.5001, -122.6001)
+    await manager.async_evaluate_member(
+        person,
+        [person],
+        options(alert_geofence_dwell_minutes=2),
+        now + timedelta(minutes=2),
+    )
+    assert notifications == []
+    await manager.async_evaluate_member(
+        person,
+        [person],
+        options(alert_geofence_dwell_minutes=2),
+        now + timedelta(minutes=5),
+    )
+    assert len(notifications) == 1
+
+
+async def test_location_health_rearms_after_recovery(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    await manager.async_add_alert(
+        {
+            "name": "Stale",
+            "member_id": person.id,
+            "alert_type": "location_unavailable",
+            "unavailable_minutes": 5,
+            "cooldown_minutes": 0,
+            "recipient_member_ids": [person.id],
+        },
+        [person],
+    )
+    now = datetime.now(UTC)
+    hass.states.async_set("device_tracker.phone", "unavailable", {})
+    await manager.async_evaluate_member(person, [person], options(), now)
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=6))
+    assert len(notifications) == 1
+    set_location(hass, 45.5, -122.6)
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=7))
+    hass.states.async_set("device_tracker.phone", "unavailable", {})
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=8))
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=14))
+    assert len(notifications) == 2
+
+
+async def test_location_restored_rule_works_without_unavailable_rule(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    await manager.async_add_alert(
+        {
+            "name": "Restored",
+            "member_id": person.id,
+            "alert_type": "location_restored",
+            "unavailable_minutes": 5,
+            "recipient_member_ids": [person.id],
+        },
+        [person],
+    )
+    now = datetime.now(UTC)
+    hass.states.async_set("device_tracker.phone", "unavailable", {})
+    await manager.async_evaluate_member(person, [person], options(), now)
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=6))
+    assert notifications == []
+    set_location(hass, 45.5, -122.6)
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=7))
+    assert len(notifications) == 1
+    assert "resumed" in notifications[0]["message"]
+
+
+async def test_stale_threshold_uses_actual_last_gps_update(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    await manager.async_add_alert(
+        {
+            "name": "Stale",
+            "member_id": person.id,
+            "alert_type": "location_unavailable",
+            "unavailable_minutes": 15,
+            "recipient_member_ids": [person.id],
+        },
+        [person],
+    )
+    set_location(hass, 45.5, -122.6)
+    now = datetime.now(UTC)
+    # The tracker state is old by 20 minutes even though staleness was only
+    # observed on this evaluation.
+    await manager.async_evaluate_member(person, [person], options(), now + timedelta(minutes=20))
+    assert len(notifications) == 1
+    assert "not updated for 20 minutes" in notifications[0]["message"]
+
+
+async def test_scheduled_after_reload_does_not_claim_missed_arrival(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.4, -122.7)
+    manager = await setup_manager(hass, [person])
+    place = await add_place(manager)
+    local_now = dt_util.now()
+    scheduled = (local_now - timedelta(minutes=1)).strftime("%H:%M")
+    await add_rule(
+        manager,
+        [person],
+        place.id,
+        "scheduled_arrival",
+        scheduled_time=scheduled,
+        grace_minutes=0,
+        cooldown_minutes=0,
+    )
+    await manager.async_evaluate_member(person, [person], options(), datetime.now(UTC))
+    assert len(notifications) == 1
+    message = notifications[0]["message"].lower()
+    assert "reloaded after the scheduled time" in message
+    assert "has not arrived" not in message
+
+
+async def test_consent_revoked_during_delivery_stops_pending_recipients(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = member()
+    first = member(id="recipient_1", name="Recipient One")
+    second = member(id="recipient_2", name="Recipient Two")
+    people = [target, first, second]
+    set_location(hass, 45.4, -122.7)
+    manager = await setup_manager(hass, people)
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
+    manager.bind_member_provider(lambda: people)
+    place = await add_place(manager)
+    rule = await add_rule(
+        manager,
+        people,
+        place.id,
+        "arrival",
+        recipient_member_ids=[first.id, second.id],
+    )
+    sends: list[str] = []
+
+    async def send_and_revoke(_hass, recipient, **_kwargs):
+        sends.append(recipient.id)
+        target.sharing_enabled = False
+        return True, None
+
+    monkeypatch.setattr(
+        alert_manager_module,
+        "async_send_companion_notification",
+        send_and_revoke,
+    )
+    now = datetime.now(UTC)
+    set_location(hass, 45.5001, -122.6001)
+    await manager.async_evaluate_member(target, people, options(), now)
+    await manager.async_evaluate_member(target, people, options(), now + timedelta(seconds=1))
+    assert sends == [first.id]
+    assert manager.store.history[0].result == "partial"
+    assert "Authorization revoked" in (manager.store.history[0].failure_reason or "")
+    assert manager.store.get_alert(rule.id) is not None
+
+
+async def test_test_notification_rechecks_consent(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.5, -122.6)
+    manager = await setup_manager(hass, [person])
+    place = await add_place(manager)
+    rule = await add_rule(manager, [person], place.id, "arrival")
+    person.sharing_enabled = False
+    with pytest.raises(AlertValidationError):
+        await manager.async_test_notification(rule.id, [person], options())
+    assert notifications == []
+
+
+async def test_invalid_numeric_and_schedule_inputs_are_rejected(
+    hass: HomeAssistant,
+) -> None:
+    person = member()
+    manager = await setup_manager(hass, [person])
+    for payload in (
+        {"name": "NaN", "lat": float("nan"), "lng": 0, "radius_meters": 100},
+        {"name": "Inf", "lat": 0, "lng": 0, "radius_meters": float("inf")},
+        {"name": "Bad lat", "lat": 91, "lng": 0, "radius_meters": 100},
+        {"name": "Bad lng", "lat": 0, "lng": 181, "radius_meters": 100},
+        {"name": "Bad radius", "lat": 0, "lng": 0, "radius_meters": 5},
+    ):
+        with pytest.raises(AlertValidationError):
+            await manager.async_add_place(payload)
+    place = await add_place(manager)
+    base = {
+        "name": "Bad alert",
+        "member_id": person.id,
+        "alert_type": "low_battery",
+        "recipient_member_ids": [person.id],
+    }
+    with pytest.raises(AlertValidationError):
+        await manager.async_add_alert({**base, "battery_threshold": 15.5}, [person])
+    with pytest.raises(AlertValidationError):
+        await manager.async_add_alert({**base, "cooldown_minutes": float("nan")}, [person])
+    with pytest.raises(AlertValidationError):
+        await manager.async_add_alert(
+            {
+                "name": "Bad schedule",
+                "member_id": person.id,
+                "alert_type": "scheduled_arrival",
+                "place_id": place.id,
+                "scheduled_time": "25:00",
+                "recipient_member_ids": [person.id],
+            },
+            [person],
+        )
+    with pytest.raises(AlertValidationError):
+        await manager.async_add_alert({**base, "grace_minutes": -1}, [person])
+
+
+async def test_scheduled_grace_and_exception_are_respected(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    person = member()
+    set_location(hass, 45.4, -122.7)
+    manager = await setup_manager(hass, [person])
+    manager._started_at = datetime.now(UTC) - timedelta(hours=1)
+    place = await add_place(manager)
+    local_now = dt_util.now()
+    scheduled_dt = local_now - timedelta(minutes=2)
+    scheduled = scheduled_dt.strftime("%H:%M")
+    await add_rule(
+        manager,
+        [person],
+        place.id,
+        "scheduled_arrival",
+        scheduled_time=scheduled,
+        grace_minutes=5,
+        cooldown_minutes=0,
+    )
+    await manager.async_evaluate_member(person, [person], options(), datetime.now(UTC))
+    assert notifications == []
+    await manager.async_evaluate_member(
+        person, [person], options(), datetime.now(UTC) + timedelta(minutes=4)
+    )
+    assert len(notifications) == 1
+
+    notifications.clear()
+    today = local_now.date().isoformat()
+    await manager.async_add_alert(
+        {
+            "name": "Exception",
+            "member_id": person.id,
+            "alert_type": "scheduled_arrival",
+            "place_id": place.id,
+            "scheduled_time": scheduled,
+            "exception_dates": [today],
+            "recipient_member_ids": [person.id],
+            "cooldown_minutes": 0,
+        },
+        [person],
+    )
+    await manager.async_evaluate_member(
+        person, [person], options(), datetime.now(UTC) + timedelta(minutes=10)
+    )
+    assert notifications == []

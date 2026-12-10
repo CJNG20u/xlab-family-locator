@@ -180,7 +180,8 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public alertError: string | null = null;
   @state() public alertSaving = false;
   @state() public pendingRemoveAlertId: string | null = null;
-  @state() public alertTestStatus: string | null = null;
+  @state() public alertTestStatus: Record<string, string> = {};
+  @state() public pendingClearAlertHistory = false;
   @state() public notificationTargets: NotificationTarget[] = [];
   @state() public notificationTargetsLoading = false;
 
@@ -510,7 +511,6 @@ export class XlabFamilyLocatorPanel extends LitElement {
     if (!this.snapshot) return;
     this.alertEditorOpen = true;
     this.alertError = null;
-    this.alertTestStatus = null;
     this.editingAlertId = alert?.id ?? null;
     const firstMember = this.snapshot.members[0];
     this.alertName = alert?.name ?? '';
@@ -535,7 +535,6 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.alertEditorOpen = false;
     this.editingAlertId = null;
     this.alertError = null;
-    this.alertTestStatus = null;
   }
 
   private alertPayload(): AlertInput {
@@ -620,17 +619,25 @@ export class XlabFamilyLocatorPanel extends LitElement {
 
   public async testAlert(alertId: string): Promise<void> {
     if (!this.adapter) return;
-    this.alertTestStatus = 'Sending test notification…';
+    this.alertTestStatus = {
+      ...this.alertTestStatus,
+      [alertId]: 'Sending test notification…',
+    };
     try {
       const result = await this.adapter.testAlert(alertId);
-      this.alertTestStatus = `${result.result} · ${result.sent}/${result.requested} sent to service`;
+      const reason = result.failureReasons.length
+        ? ` · ${result.failureReasons.join('; ')}`
+        : '';
+      const status = `${result.result} · ${result.sent}/${result.requested} sent to service${reason}`;
+      this.alertTestStatus = { ...this.alertTestStatus, [alertId]: status };
       this.showToast(
-        result.result === 'sent' ? 'Test notification sent to service' : this.alertTestStatus,
+        result.result === 'sent' ? 'Test notification sent to service' : status,
         result.result === 'failed' ? 'error' : 'success'
       );
     } catch (error) {
-      this.alertTestStatus = this.errorMessage(error);
-      this.showToast(this.alertTestStatus, 'error');
+      const message = this.errorMessage(error);
+      this.alertTestStatus = { ...this.alertTestStatus, [alertId]: message };
+      this.showToast(message, 'error');
     }
   }
 
@@ -638,6 +645,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
     if (!this.adapter) return;
     try {
       const result = await this.adapter.clearAlertHistory();
+      this.pendingClearAlertHistory = false;
       this.showToast(`${result.removed} alert history entries cleared`);
       await this.loadAlertHistory();
     } catch (error) {
