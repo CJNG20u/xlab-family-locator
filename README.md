@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.5.0.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.5.1.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.5.0
+## What works in v0.5.1
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -56,8 +56,8 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Geofencing and saved places | ✅ | Native HA zones read-only; integration-owned custom places with radius, icon, map pin and associated alerts |
 | Native Companion notifications | ✅ | Official Companion notify targets only; service acceptance is reported, not confirmed delivery |
 | Alert history | ✅ | Local bounded history with clear/purge and no Recorder changes |
-| Safety Center | ✅ | Manual SOS, voluntary check-ins, acknowledgments, cancellation/resolution and local safety history |
-| Trip playback and exports | ✅ | Recorded-point playback, speed controls, timeline scrubbing, CSV/GPX export, individual/bulk delete |
+| Safety Center | ✅ | Compact opt-in SOS/check-in interface, contact selection cards, test notifications, cancellation window, acknowledgments and local history |
+| Trip playback and exports | ✅ | Recorded-point playback, speed controls, timeline scrubbing, CSV/GPX export, individual/bulk delete and compact mobile controls |
 | Optional road routing | ✅ | Disabled by default; administrator-configured OSRM/Valhalla with explicit coordinate-sharing consent |
 | Companion diagnostics | ✅ | Capability matrix, missing sensors, notification availability and platform guidance |
 | SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
@@ -234,11 +234,11 @@ When a member is stale, an administrator can use **Request update** on the famil
 
 Safety features are administrator-only and opt-in.
 
-- Manual SOS with explicit confirmation.
+- Manual SOS with explicit confirmation, optional server-side cancellation window, duplicate-SOS prevention and restart recovery.
 - Voluntary check-ins: I'm OK, arrived safely, need assistance, please contact me.
 - Authorized safety contacts receive official Companion notifications.
 - Last known place, location age, accuracy and battery may be included when consent permits; raw coordinates are not included.
-- Recipients can acknowledge through actionable Companion notification actions where supported, or through the Safety Center.
+- Recipients can acknowledge through actionable Companion notification actions where supported, or through the Safety Center. Notification actions are accepted only from an authorized original recipient device and valid open event.
 - Events can be cancelled or resolved, with acknowledgment and notification results recorded locally.
 - Safety history is bounded and local.
 - xLab never contacts emergency services automatically and is not a certified emergency response system.
@@ -252,7 +252,7 @@ Road routing is disabled by default and never required for live tracking or trip
 
 - Supported providers: OSRM and Valhalla endpoints configured by an administrator.
 - Coordinates are sent to the configured routing server only after explicit consent in integration options.
-- Results are cached briefly and rate-limited.
+- Results are cached briefly with bounded/expired entries, rate-limited and concurrency-limited. Malformed provider geometry or invalid measurements are rejected.
 - The map shows estimated road routes separately from recorded GPS segments.
 - Estimated road distance/time is labelled and never presented as the actual route driven.
 - Failure, timeout or disabled routing falls back to local GPS functionality.
@@ -377,7 +377,7 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
 - The route legend is rendered outside the map overlay in the trip panel, so it cannot overlap OpenFreeMap/provider attribution on mobile screens.
-- Zones are read from real `zone.*` entities and are read-only in v0.5.0.
+- Zones are read from real `zone.*` entities and are read-only in v0.5.1.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -465,6 +465,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.3.0** | Smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation, speed validation and mobile attribution readability |
 | **0.3.1** | Location-health recovery fixes, independent per-place geofence membership, stronger immediate pre-delivery authorization, numeric validation, scheduled-alert downtime safeguards and alert UI polish |
 | **0.5.0** | Safety Center, manual SOS/check-ins, trip playback and exports, optional OSRM/Valhalla routing, Companion diagnostics, trip alerts, map direction/fullscreen and dashboard summaries |
+| **0.5.1** | Compact Safety and Trips mobile UI, server-side SOS cancellation/duplicate protection, stronger safety recipient authorization, routing geometry/cache validation, diagnostics export and data-quality polish |
 | 0.4.0 | Superseded by the v0.5.0 Family Intelligence & Safety update |
 | 0.6.0 | Optional OwnTracks integration, offline recovery where supported, further analytics/performance work |
 | 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
@@ -472,7 +473,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 
 ---
 
-## Known limitations (v0.5.0)
+## Known limitations (v0.5.1)
 
 - No SOS, crash detection or emergency contacts yet; those remain reserved for v0.4.0.
 - Notification “sent” means Home Assistant accepted the service call. It does not prove lock-screen display or device delivery.

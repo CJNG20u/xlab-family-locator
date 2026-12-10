@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -34,6 +36,8 @@ class SafetyManager:
         self.hass = hass
         self.store = store
         self._member_provider: Callable[[], list[MemberConfig]] | None = None
+        self._pending_tasks: dict[str, asyncio.Task[None]] = {}
+        self._dispatch_locks: dict[str, asyncio.Lock] = {}
 
     def bind_member_provider(self, provider: Callable[[], list[MemberConfig]]) -> None:
         self._member_provider = provider
@@ -45,11 +49,35 @@ class SafetyManager:
     def settings(self) -> dict[str, Any]:
         return self.store.safety_settings
 
+    def _contact_payloads(self) -> list[dict[str, Any]]:
+        members = self._members([])
+        contacts = set(self.settings.get("contact_member_ids") or [])
+        result: list[dict[str, Any]] = []
+        for member in members:
+            if member.id not in contacts:
+                continue
+            from .companion import resolve_notify_target
+
+            target = resolve_notify_target(self.hass, member)
+            result.append(
+                {
+                    "memberId": member.id,
+                    "name": member.name,
+                    "platform": member.platform,
+                    "deviceModel": member.device_model,
+                    "available": target is not None,
+                    "reason": None
+                    if target is not None
+                    else "No available official Companion notify target.",
+                }
+            )
+        return result
+
     def status_payload(self) -> dict[str, Any]:
         active = [
             event
             for event in self.store.safety_events
-            if event.status in ("active", "acknowledged")
+            if event.status in ("pending", "active", "acknowledged")
         ]
         return {
             "enabled": bool(self.settings.get("enabled", False)),
@@ -60,6 +88,7 @@ class SafetyManager:
                 "cancellationSeconds": int(self.settings.get("cancellation_seconds", 10)),
             },
             "activeEvents": [event.to_payload() for event in active],
+            "contacts": self._contact_payloads(),
             "stats": {
                 "active": len(active),
                 "acknowledged": sum(1 for event in active if event.status == "acknowledged"),
@@ -121,6 +150,16 @@ class SafetyManager:
             raise SafetyValidationError("Safety Center is disabled")
         if event_type not in SAFETY_EVENT_TYPES:
             raise SafetyValidationError("Unsupported safety event type")
+        if event_type == "sos":
+            for existing in self.store.safety_events:
+                if (
+                    existing.member_id == member_id
+                    and existing.event_type == "sos"
+                    and existing.status in ("pending", "active", "acknowledged")
+                ):
+                    raise SafetyValidationError(
+                        "An SOS is already pending or active for this participant"
+                    )
         now = now or datetime.now(UTC)
         live_members = self._members(members)
         member = next((item for item in live_members if item.id == member_id), None)
@@ -154,7 +193,7 @@ class SafetyManager:
                 payload.get("zoneName")
                 or payload.get("addressLabel")
                 or payload.get("locationLabel")
-                or ("Last known location" if location is not None else None)
+                or "Last known location"
             )
         event = SafetyEvent.create(
             event_type=event_type,
@@ -165,51 +204,173 @@ class SafetyManager:
             accuracy_meters=accuracy,
             battery_percent=payload.get("batteryPercent"),
         )
+        contact_ids = set(self.settings.get("contact_member_ids") or [])
         recipients = [
             item
             for item in live_members
-            if item.id in (self.settings.get("contact_member_ids") or []) and item.consent_given
+            if item.id in contact_ids and item.id != member.id and item.consent_given
         ]
+        event.recipient_member_ids = [item.id for item in recipients]
         if not recipients:
+            event.status = "active"
             event.notification_result = "failed"
-            event.failure_reason = "No authorized safety contacts configured"
+            event.failure_reason = "No other authorized safety contacts configured"
             self.store.add_safety_event(event)
             await self.store.async_save()
             return event.to_payload()
 
+        cancellation = int(self.settings.get("cancellation_seconds", 0) or 0)
+        event.status = "pending"
+        event.notification_result = "pending"
+        self.store.add_safety_event(event)
+        await self.store.async_save()
+        if cancellation <= 0:
+            await self._dispatch_event(event.id, members, options, now)
+        else:
+            task = asyncio.create_task(
+                self._dispatch_after(event.id, cancellation, members, options, now)
+            )
+            self._pending_tasks[event.id] = task
+        stored = self.store.get_safety_event(event.id) or event
+        return stored.to_payload()
+
+    async def _dispatch_after(
+        self,
+        event_id: str,
+        delay: int,
+        members: list[MemberConfig],
+        options: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        self._pending_tasks.pop(event_id, None)
+        await self._dispatch_event(event_id, members, options, now)
+
+    async def _dispatch_event(
+        self,
+        event_id: str,
+        members: list[MemberConfig],
+        options: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        lock = self._dispatch_locks.setdefault(event_id, asyncio.Lock())
+        async with lock:
+            event = self.store.get_safety_event(event_id)
+            if event is None or event.status != "pending":
+                return
+            live_members = self._members(members)
+            sender = next((item for item in live_members if item.id == event.member_id), None)
+            if sender is None or not sender.consent_given:
+                event.status = "cancelled"
+                event.notification_result = "failed"
+                event.failure_reason = "Participant consent revoked before dispatch"
+                await self.store.async_save()
+                return
+            contacts = set(self.settings.get("contact_member_ids") or [])
+            recipients = [
+                item
+                for item in live_members
+                if item.id in event.recipient_member_ids
+                and item.id in contacts
+                and item.consent_given
+            ]
+            if not recipients:
+                event.status = "active"
+                event.notification_result = "failed"
+                event.failure_reason = "No authorized safety contacts remain"
+                await self.store.async_save()
+                return
+            sent = 0
+            failures: list[str] = []
+            text = self._message(event, sender, now)
+            delivered_recipients: list[str] = []
+            for recipient in event.recipient_member_ids:
+                live = next(
+                    (
+                        item
+                        for item in self._members(members)
+                        if item.id == recipient
+                        and item.id in (self.settings.get("contact_member_ids") or [])
+                        and item.consent_given
+                    ),
+                    None,
+                )
+                if live is None:
+                    failures.append("Recipient removed or consent revoked")
+                    continue
+                ok, reason = await async_send_companion_notification(
+                    self.hass,
+                    live,
+                    title=ALERT_TITLE,
+                    message=text,
+                    data=self._notification_data(event),
+                )
+                if ok:
+                    sent += 1
+                    delivered_recipients.append(live.id)
+                else:
+                    failures.append(reason or "Notification failed")
+            event.status = "active"
+            event.notification_result = (
+                "sent" if sent == len(recipients) else "partial" if sent else "failed"
+            )
+            event.failure_reason = "; ".join(failures)[:240] if failures else None
+            event.recipient_member_ids = delivered_recipients
+            await self.store.async_save()
+
+    async def async_recover_pending(
+        self, members: list[MemberConfig], options: dict[str, Any]
+    ) -> None:
+        for event in list(self.store.safety_events):
+            if event.status == "pending":
+                await self._dispatch_event(event.id, members, options, datetime.now(UTC))
+
+    async def async_stop(self) -> None:
+        tasks = list(self._pending_tasks.values())
+        for task in tasks:
+            task.cancel()
+        self._pending_tasks.clear()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        await self.store.async_save()
+
+    async def async_test_notification(self, members: list[MemberConfig]) -> dict[str, Any]:
+        contacts = [
+            item
+            for item in self._members(members)
+            if item.id in (self.settings.get("contact_member_ids") or []) and item.consent_given
+        ]
+        if not contacts:
+            return {
+                "result": "failed",
+                "sent": 0,
+                "requested": 0,
+                "failureReasons": ["No authorized safety contacts configured"],
+            }
         sent = 0
         failures: list[str] = []
-        text = self._message(event, member, now)
-        for recipient in recipients:
-            live = next(
-                (
-                    item
-                    for item in self._members(members)
-                    if item.id == recipient.id and item.consent_given
-                ),
-                None,
-            )
-            if live is None:
-                failures.append("Recipient unavailable")
-                continue
+        for contact in contacts:
             ok, reason = await async_send_companion_notification(
                 self.hass,
-                live,
+                contact,
                 title=ALERT_TITLE,
-                message=text,
-                data=self._notification_data(event),
+                message="xLab Safety Center test notification.",
+                data={"url": f"/{PANEL_URL_PATH}", "clickAction": f"/{PANEL_URL_PATH}"},
             )
             if ok:
                 sent += 1
             else:
                 failures.append(reason or "Notification failed")
-        event.notification_result = (
-            "sent" if sent == len(recipients) else "partial" if sent else "failed"
-        )
-        event.failure_reason = "; ".join(failures)[:240] if failures else None
-        self.store.add_safety_event(event)
-        await self.store.async_save()
-        return event.to_payload()
+        return {
+            "result": "sent" if sent == len(contacts) else "partial" if sent else "failed",
+            "sent": sent,
+            "requested": len(contacts),
+            "failureReasons": failures,
+        }
 
     async def async_acknowledge(
         self, event_id: str, actor: str, device_id: str | None = None
@@ -241,6 +402,11 @@ class SafetyManager:
             raise KeyError("safety_event_not_found")
         if event.status in ("resolved", "cancelled"):
             raise SafetyValidationError("Safety event is already closed")
+        task = self._pending_tasks.pop(event_id, None)
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         event.status = status
         event.resolved_at = datetime.now(UTC).isoformat()
         event.resolved_by = str(actor)
@@ -257,12 +423,11 @@ class SafetyManager:
         event = self.store.get_safety_event(event_id)
         if event is None:
             return False
-        contacts = set(self.settings.get("contact_member_ids") or [])
         member = next(
             (
                 item
                 for item in self._members([])
-                if item.device_id == device_id and item.id in contacts
+                if item.device_id == device_id and item.id in event.recipient_member_ids
             ),
             None,
         )

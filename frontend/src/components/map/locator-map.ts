@@ -396,6 +396,9 @@ export class XlabLocatorMap extends LitElement {
         'font-size:11px',
         'font-weight:500',
         'white-space:nowrap',
+        'overflow:hidden',
+        'text-overflow:ellipsis',
+        'max-width:150px',
         'cursor:pointer',
         selected
           ? 'background:rgba(6,182,212,0.22);border:1px solid rgba(34,211,238,0.7);color:#67E8F9;'
@@ -482,6 +485,9 @@ export class XlabLocatorMap extends LitElement {
         'font-size:11px',
         'font-weight:600',
         'white-space:nowrap',
+        'max-width:140px',
+        'overflow:hidden',
+        'text-overflow:ellipsis',
       ].join(';');
 
       const heading = member.location.heading;

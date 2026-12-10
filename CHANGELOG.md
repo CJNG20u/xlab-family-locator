@@ -4,6 +4,47 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-10
+
+### Fixed
+
+- Safety Center now rechecks sender consent, current contact authorization and recipient membership immediately before dispatch.
+- Contacts removed during dispatch are skipped; pending deliveries stop on authorization changes.
+- Safety acknowledgment requires an authorized original recipient device for the specific event, preventing cross-member and replay acknowledgment.
+- SOS has a server-side cancellation window, duplicate active/pending SOS prevention and restart recovery for pending events.
+- Safety status distinguishes pending, cancelled, service-accepted, failed, acknowledged and resolved states.
+- Safety test notifications are supported with service acceptance/ failure feedback.
+- Safety contacts cannot be the participating sender; self-contact selection is prevented in the UI and sender is excluded server-side.
+- Geofence dwell requires distinct GPS timestamps; timers, battery and unrelated updates cannot count as fresh samples.
+- Missing accuracy is handled conservatively and stale GPS resets dwell candidates.
+- Scheduled alerts use per-place membership and deadline evidence rather than a single zone ID.
+- Trip summary aggregates recorded, estimated and unavailable-distance counts and labels estimated totals with `~`.
+- Trip data-quality display separates temporal coverage, sample count, average interval, route confidence and GPS gaps.
+- Valhalla route geometry now decodes the actual encoded shape; distance units and coordinate validity are checked.
+- Routing caches are bounded/expired and routing requests are concurrency-limited and validated.
+- Map marker labels are width-limited to reduce collisions.
+
+### Changed
+
+- Safety Center is more compact on mobile, with collapsible safety details, compact contact cards and red reserved for emergency/critical actions.
+- Emergency contacts show avatar, availability and explicit checkmark selection.
+- Trips header uses a single Export selector and overflow menu; playback controls are available in a compact sticky bar.
+- Diagnostics export added for administrators containing version/platform/capability/health data only.
+- Version bumped to 0.5.1.
+
+### Security
+
+- Safety Center, diagnostics export and safety history remain administrator-only.
+- Safety notification actions require a valid open event and an authorized original recipient device.
+- Routing endpoints reject credentialed/invalid URLs and malformed response geometry.
+- No raw coordinates or detailed addresses are included in safety notifications by default.
+- Existing authentication and AMOLED frontend are preserved.
+
+### Tests
+
+- Backend: 156 tests, including SOS cancellation, duplicate SOS, restart recovery, recipient removal during dispatch, consent revocation, acknowledgment replay/authorization, routing geometry/cache validation, trip aggregation, distinct GPS dwell samples and scheduled evidence.
+- Frontend: 33 tests, including compact Safety Center, alert/place flows, trip playback/selection and map rendering.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

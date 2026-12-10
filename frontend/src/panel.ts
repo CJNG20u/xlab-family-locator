@@ -144,6 +144,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public tripsTotalRecordedDistance = 0;
   @state() public tripsTotalEstimatedDistance = 0;
   @state() public tripsTotalDistancePartial = false;
+  @state() public tripsDistanceUnavailableCount = 0;
   @state() public tripsTotalDuration = 0;
   @state() public tripsLimit = 50;
   @state() public tripPlaybackId: string | null = null;
@@ -153,6 +154,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
   @state() public tripPlaybackPosition: [number, number] | null = null;
   @state() public pendingDeleteTripId: string | null = null;
   @state() public pendingDeleteVisibleTrips = false;
+  @state() public tripsMenuOpen = false;
 
   // Places
   @state() public placesSelectedId: string | null = null;
@@ -401,6 +403,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
   }
 
   public navigate(screen: ScreenId): void {
+    if (screen !== 'trips' && this.tripPlaybackId) this.stopTripPlayback();
     this.screen = screen;
     if (screen === 'trips') {
       this.tripMemberFilter = null;
@@ -469,6 +472,7 @@ export class XlabFamilyLocatorPanel extends LitElement {
       this.tripsTotalRecordedDistance = result.totalRecordedDistanceMiles;
       this.tripsTotalEstimatedDistance = result.totalEstimatedDistanceMiles;
       this.tripsTotalDistancePartial = result.totalDistancePartial;
+      this.tripsDistanceUnavailableCount = result.distanceUnavailableTripCount;
       this.tripsTotalDuration = result.totalDurationMinutes;
       this.tripsMessage = result.message;
       this.tripsRecorderAvailable = result.recorderAvailable;
@@ -975,6 +979,23 @@ export class XlabFamilyLocatorPanel extends LitElement {
     this.screen = 'live_driving';
   }
 
+  public async exportDiagnostics(): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      const result = await this.adapter.exportDiagnostics();
+      const blob = new Blob([result.content], { type: result.mime });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = result.filename;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.showToast('Privacy-safe diagnostics exported locally');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
   public async routeToPlace(memberId: string, placeId: string): Promise<void> {
     if (!this.adapter) return;
     this.routingLoading = true;
@@ -1127,6 +1148,23 @@ export class XlabFamilyLocatorPanel extends LitElement {
     try {
       this.safetyStatus = await this.adapter.updateSafetySettings(patch);
       this.showToast('Safety settings updated');
+    } catch (error) {
+      this.showToast(this.errorMessage(error), 'error');
+    }
+  }
+
+  public async testSafetyNotification(): Promise<void> {
+    if (!this.adapter) return;
+    try {
+      const result = await this.adapter.testSafetyNotification();
+      const reasons = result.failureReasons.length
+        ? `: ${result.failureReasons.join('; ')}`
+        : '';
+      this.showToast(
+        `${result.result} · ${result.sent}/${result.requested} sent to service${reasons}`,
+        result.result === 'failed' ? 'error' : 'success'
+      );
+      await this.loadSafety();
     } catch (error) {
       this.showToast(this.errorMessage(error), 'error');
     }

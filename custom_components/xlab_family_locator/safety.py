@@ -32,8 +32,9 @@ class SafetyEvent:
     location_age_minutes: int | None = None
     accuracy_meters: float | None = None
     battery_percent: int | None = None
-    notification_result: str = "requested"
+    notification_result: str = "pending"
     failure_reason: str | None = None
+    recipient_member_ids: list[str] = field(default_factory=list)
     acknowledged_by: list[str] = field(default_factory=list)
     acknowledged_at: str | None = None
     resolved_at: str | None = None
@@ -89,7 +90,12 @@ class SafetyEvent:
             location_age_minutes=_optional_int(data.get("location_age_minutes")),
             accuracy_meters=_optional_float(data.get("accuracy_meters")),
             battery_percent=_optional_int(data.get("battery_percent")),
-            notification_result=str(data.get("notification_result") or "requested"),
+            notification_result=str(data.get("notification_result") or "pending"),
+            recipient_member_ids=[
+                str(item)
+                for item in data.get("recipient_member_ids") or []
+                if isinstance(item, str)
+            ],
             failure_reason=(
                 str(data["failure_reason"])[:240] if data.get("failure_reason") else None
             ),
@@ -118,6 +124,7 @@ class SafetyEvent:
             "batteryPercent": self.battery_percent,
             "notificationResult": self.notification_result,
             "failureReason": self.failure_reason,
+            "recipientMemberIds": self.recipient_member_ids,
             "acknowledgedBy": self.acknowledged_by,
             "acknowledgedAtIso": self.acknowledged_at,
             "resolvedAtIso": self.resolved_at,

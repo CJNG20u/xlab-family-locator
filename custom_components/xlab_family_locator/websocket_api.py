@@ -25,6 +25,7 @@ from .const import (
     WS_ALERTS_SET_PAUSED,
     WS_ALERTS_TEST,
     WS_ALERTS_UPDATE,
+    WS_DIAGNOSTICS_EXPORT,
     WS_DISCOVER_ENTITIES,
     WS_GET_SNAPSHOT,
     WS_MAP_SOURCE_UPDATE,
@@ -45,6 +46,7 @@ from .const import (
     WS_SAFETY_RESOLVE,
     WS_SAFETY_SETTINGS_UPDATE,
     WS_SAFETY_STATUS,
+    WS_SAFETY_TEST,
     WS_SAFETY_TRIGGER,
     WS_SETTINGS_UPDATE,
     WS_SUBSCRIBE,
@@ -833,6 +835,26 @@ async def websocket_notification_targets(
     )
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_DIAGNOSTICS_EXPORT})
+@websocket_api.async_response
+async def websocket_diagnostics_export(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return a privacy-safe diagnostic document."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    try:
+        result = await data.async_export_diagnostics(connection.user)
+    except PermissionError:
+        _send_unauthorized(connection, msg)
+        return
+    connection.send_result(msg["id"], result)
+
+
 @callback
 @websocket_api.websocket_command(
     {
@@ -1002,6 +1024,22 @@ async def websocket_safety_resolve(
         return
     data.async_notify()
     connection.send_result(msg["id"], {"event": event.to_payload()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_SAFETY_TEST})
+@websocket_api.async_response
+async def websocket_safety_test(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send a best-effort test notification to safety contacts."""
+    data = _get_data(hass, connection, msg, admin=True)
+    if data is None:
+        return
+    result = await data.safety_manager.async_test_notification(data.store.members)
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.require_admin
@@ -1184,6 +1222,7 @@ COMMANDS = (
     websocket_alert_history_clear,
     websocket_alert_test,
     websocket_notification_targets,
+    websocket_diagnostics_export,
     websocket_routing_route,
     websocket_safety_status,
     websocket_safety_trigger,
@@ -1192,6 +1231,7 @@ COMMANDS = (
     websocket_safety_resolve,
     websocket_safety_history,
     websocket_safety_settings_update,
+    websocket_safety_test,
     websocket_trips_query,
     websocket_trips_purge,
     websocket_trips_remove,

@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "xlab_family_locator"
 NAME: Final = "xLab Family Locator"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.5.1"
 
 # Storage
 STORAGE_VERSION: Final = 1
@@ -248,9 +248,11 @@ WS_SAFETY_CANCEL: Final = f"{DOMAIN}/safety/cancel"
 WS_SAFETY_RESOLVE: Final = f"{DOMAIN}/safety/resolve"
 WS_SAFETY_HISTORY: Final = f"{DOMAIN}/safety/history"
 WS_SAFETY_SETTINGS_UPDATE: Final = f"{DOMAIN}/safety/settings/update"
+WS_SAFETY_TEST: Final = f"{DOMAIN}/safety/test"
 WS_ROUTING_ROUTE: Final = f"{DOMAIN}/routing/route"
+WS_DIAGNOSTICS_EXPORT: Final = f"{DOMAIN}/diagnostics/export"
 
-# Snapshot capability flags. Features that are not implemented in 0.5.0
+# Snapshot capability flags. Features that are not implemented in 0.5.1
 # must remain false so the frontend can disable them explicitly.
 CAPABILITIES: Final[dict[str, bool]] = {
     "liveLocations": True,

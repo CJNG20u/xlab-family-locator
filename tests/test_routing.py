@@ -55,3 +55,51 @@ async def test_routing_status_reports_configuration(hass: HomeAssistant) -> None
     assert status["provider"] == "valhalla"
     assert status["available"] is True
     assert status["consent"] is True
+
+
+def test_routing_rejects_invalid_coordinates_and_measurements() -> None:
+    from custom_components.xlab_family_locator.routing import (
+        RoutingResult,
+        _clean_coordinates,
+        _validate_result,
+    )
+
+    cleaned = _clean_coordinates([[float("nan"), 0], [0, 0], [200, 0], [10, 20], ["bad", 1]])
+    assert cleaned == [[0.0, 0.0], [10.0, 20.0]]
+    with pytest.raises(RoutingUnavailable):
+        _validate_result(
+            RoutingResult(
+                provider="osrm",
+                distance_miles=float("inf"),
+                duration_minutes=10,
+                coordinates=[],
+            )
+        )
+    with pytest.raises(RoutingUnavailable):
+        _validate_result(
+            RoutingResult(
+                provider="osrm",
+                distance_miles=1,
+                duration_minutes=10,
+                coordinates=[[999, 0]],
+            )
+        )
+
+
+async def test_routing_cache_is_bounded_and_expires(hass: HomeAssistant) -> None:
+    import time
+
+    from custom_components.xlab_family_locator.routing import RoutingResult
+
+    manager = RoutingManager(hass)
+    manager._max_cache_entries = 2
+    manager._cache[("old",)] = (time.monotonic() - 9999, RoutingResult("osrm", 1, 2, []))
+    manager._purge_cache()
+    assert manager._cache == {}
+    for index in range(3):
+        manager._cache[(index,)] = (
+            time.monotonic(),
+            RoutingResult("osrm", 1, 2, []),
+        )
+    manager._purge_cache()
+    assert len(manager._cache) == 3

@@ -101,6 +101,7 @@ function createHass() {
         totalRecordedDistanceMiles: 0,
         totalEstimatedDistanceMiles: 0,
         totalDistancePartial: false,
+        distanceUnavailableTripCount: 0,
         totalDurationMinutes: 0,
         offset: 0,
         limit: 50,

@@ -20,6 +20,8 @@ const CHECK_INS: Array<{
 
 function statusLabel(status: SafetyEvent['status']): string {
   switch (status) {
+    case 'pending':
+      return 'Pending cancellation window';
     case 'active':
       return 'Active';
     case 'acknowledged':
@@ -71,7 +73,7 @@ export function renderSafety(panel: XlabFamilyLocatorPanel): TemplateResult {
   const history = panel.safetyHistory?.events ?? [];
 
   return html`
-    <div class="mx-auto h-full max-w-5xl space-y-5 overflow-y-auto p-4 lg:p-6">
+    <div class="mx-auto h-full max-w-5xl space-y-3 overflow-y-auto p-3 pb-24 lg:p-6">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 class="text-lg font-semibold text-zinc-100">Safety Center</h2>
@@ -86,26 +88,42 @@ export function renderSafety(panel: XlabFamilyLocatorPanel): TemplateResult {
 
       ${panel.safetyError ? errorBanner(panel.safetyError) : nothing}
 
-      <div class="rounded-2xl border border-rose-500/25 bg-rose-950/15 p-4">
-        <div class="flex items-start gap-3">
-          <span class="text-rose-400">${icon('ShieldAlert', { size: 18 })}</span>
-          <div class="text-xs leading-relaxed text-rose-100/80">
-            xLab Family Locator is <strong>not</strong> a certified emergency response system. It does not contact emergency services, and delivery is not guaranteed. Use a phone call for emergencies.
-            <div class="mt-2 text-[11px] text-rose-200/70">Automatic crash detection is unsupported in this release. Official Companion sensors do not provide validated, reliable collision detection, so xLab does not simulate or claim it.</div>
-          </div>
-        </div>
+      <div class="rounded-xl border border-rose-500/20 bg-rose-950/10 px-3 py-2 text-[11px] leading-relaxed text-rose-100/80">
+        <strong>Not an emergency service.</strong> Use a phone call for emergencies. Delivery is not guaranteed and emergency services are never contacted automatically.
+        <details class="mt-1 text-rose-200/70">
+          <summary class="cursor-pointer select-none">Safety limitations and crash detection</summary>
+          <p class="mt-1">Automatic crash detection is unsupported because official Companion sensors do not provide validated collision detection. Safety events are manual and depend on Home Assistant, the Companion app and OS notification settings.</p>
+        </details>
       </div>
 
       ${!status?.enabled
         ? html`<section class="rounded-2xl border border-white/[0.08] bg-[#0b0e12] p-5">
             <h3 class="text-sm font-semibold text-zinc-100">Enable Safety Center</h3>
             <p class="mt-1 text-xs leading-relaxed text-zinc-400">Safety Center is opt-in. Choose authorized family-member contacts before enabling SOS and check-ins.</p>
-            <div class="mt-3 flex flex-wrap gap-2">
-              ${snapshot.members.map((member) => html`<button type="button" role="switch" aria-checked=${(status?.settings.contactMemberIds ?? []).includes(member.id) ? 'true' : 'false'} class="min-h-[34px] rounded-lg border px-3 text-xs ${(status?.settings.contactMemberIds ?? []).includes(member.id) ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-zinc-400'}" @click=${() => panel.toggleSafetyContact(member.id)}>${member.name}</button>`)}
+            <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              ${snapshot.members.map((member) => {
+                const selected = (status?.settings.contactMemberIds ?? []).includes(member.id);
+                const self = member.id === panel.safetyMemberId;
+                const target = status?.contacts.find((item) => item.memberId === member.id);
+                return html`<button type="button" role="checkbox" aria-checked=${selected ? 'true' : 'false'} ?disabled=${self} class="flex min-h-[44px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-emerald-400/40 bg-emerald-500/10' : 'border-white/10 bg-black/30'}" @click=${() => panel.toggleSafetyContact(member.id)}>
+                  <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded border ${selected ? 'border-emerald-400 bg-emerald-500 text-black' : 'border-white/20 text-transparent'}">${icon('Check', { size: 11 })}</span>
+                  ${memberAvatar(member, 'sm')}
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-xs font-medium text-zinc-100">${member.name}</span>
+                    <span class="block truncate text-[10px] ${target?.available === false ? 'text-amber-300' : 'text-zinc-500'}">${self ? 'Current participant — not eligible' : target?.available === false ? target.reason ?? 'No Companion target' : 'Companion notifications available'}</span>
+                  </span>
+                </button>`;
+              })}
             </div>
-            <button type="button" ?disabled=${!(status?.settings.contactMemberIds ?? []).length} class="mt-4 inline-flex min-h-[38px] items-center gap-2 rounded-xl bg-cyan-500 px-4 text-xs font-semibold text-black disabled:opacity-40" @click=${() => void panel.updateSafetySettings({ enabled: true })}>
-              ${icon('ShieldCheck', { size: 15 })}<span>Enable Safety Center</span>
-            </button>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" ?disabled=${!(status?.settings.contactMemberIds ?? []).length} class="inline-flex min-h-[38px] items-center gap-2 rounded-xl bg-cyan-500 px-4 text-xs font-semibold text-black disabled:opacity-40" @click=${() => void panel.updateSafetySettings({ enabled: true })}>
+                ${icon('ShieldCheck', { size: 15 })}<span>Enable Safety Center</span>
+              </button>
+              <button type="button" ?disabled=${!(status?.settings.contactMemberIds ?? []).length} class="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-white/10 px-3 text-xs text-zinc-300 disabled:opacity-40" @click=${() => void panel.testSafetyNotification()}>${icon('RadioTower', { size: 14 })}<span>Test notification</span></button>
+            </div>
+            ${!(status?.settings.contactMemberIds ?? []).length
+              ? html`<p class="mt-2 text-[11px] text-amber-300">Select at least one other participant with Companion notifications to enable Safety Center.</p>`
+              : nothing}
           </section>`
         : html`
             <section class="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -199,8 +217,23 @@ export function renderSafety(panel: XlabFamilyLocatorPanel): TemplateResult {
                 </div>
                 <button type="button" class="text-[11px] text-zinc-400 hover:text-zinc-200" @click=${() => void panel.updateSafetySettings({ enabled: false })}>Disable Safety Center</button>
               </div>
-              <div class="mt-2 flex flex-wrap gap-2">
-                ${snapshot.members.map((member) => html`<button type="button" role="switch" aria-checked=${status.settings.contactMemberIds.includes(member.id) ? 'true' : 'false'} class="min-h-[32px] rounded-lg border px-2.5 text-[11px] ${status.settings.contactMemberIds.includes(member.id) ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-zinc-400'}" @click=${() => panel.toggleSafetyContact(member.id)}>${member.name}</button>`)}
+              <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                ${snapshot.members.map((member) => {
+                  const selected = status.settings.contactMemberIds.includes(member.id);
+                  const self = member.id === panel.safetyMemberId;
+                  const target = status.contacts.find((item) => item.memberId === member.id);
+                  return html`<button type="button" role="checkbox" aria-checked=${selected ? 'true' : 'false'} ?disabled=${self} class="flex min-h-[42px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left disabled:opacity-40 ${selected ? 'border-emerald-400/40 bg-emerald-500/10' : 'border-white/10 bg-black/30'}" @click=${() => panel.toggleSafetyContact(member.id)}>
+                    <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded border ${selected ? 'border-emerald-400 bg-emerald-500 text-black' : 'border-white/20 text-transparent'}">${icon('Check', { size: 11 })}</span>
+                    ${memberAvatar(member, 'sm')}
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-[11px] font-medium text-zinc-100">${member.name}</span>
+                      <span class="block truncate text-[10px] ${target?.available === false ? 'text-amber-300' : 'text-zinc-500'}">${self ? 'Current participant' : target?.available === false ? target.reason ?? 'No Companion target' : 'Notifications available'}</span>
+                    </span>
+                  </button>`;
+                })}
+              </div>
+              <div class="mt-2 flex justify-end">
+                <button type="button" class="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[11px] text-zinc-300" @click=${() => void panel.testSafetyNotification()}>${icon('RadioTower', { size: 12 })}<span>Test notification</span></button>
               </div>
             </section>`}
     </div>

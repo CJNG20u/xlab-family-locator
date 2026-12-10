@@ -373,7 +373,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.5.0-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.5.1-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -603,6 +603,7 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       totalRecordedDistanceMiles: trips.reduce((total, trip) => total + (trip.recordedDistanceMiles ?? 0), 0),
       totalEstimatedDistanceMiles: trips.reduce((total, trip) => total + (trip.distanceEstimated ? (trip.distanceMiles ?? 0) - (trip.recordedDistanceMiles ?? 0) : 0), 0),
       totalDistancePartial: trips.some((trip) => !trip.distanceAvailable),
+      distanceUnavailableTripCount: trips.filter((trip) => !trip.distanceAvailable).length,
       totalDurationMinutes: trips.reduce((total, trip) => total + trip.durationMinutes, 0),
       offset: 0,
       limit: 50,
@@ -620,6 +621,18 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     this.snapshot.trips = this.snapshot.trips.filter((trip) => !ids.has(trip.id));
     this.emit();
     return { removed: before - this.snapshot.trips.length };
+  }
+
+  async exportDiagnostics(): Promise<{
+    filename: string;
+    mime: string;
+    content: string;
+  }> {
+    return {
+      filename: 'xlab-diagnostics.json',
+      mime: 'application/json',
+      content: JSON.stringify({ integration: { version: '0.5.1-dev' }, members: [] }),
+    };
   }
 
   async routeToPlace(
@@ -889,6 +902,14 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
         cancellationSeconds: 10,
       },
       activeEvents: active,
+      contacts: this.safetyContacts.map((memberId) => ({
+        memberId,
+        name: this.snapshot.members.find((item) => item.id === memberId)?.name ?? memberId,
+        platform: 'android' as const,
+        deviceModel: 'Demo Phone',
+        available: true,
+        reason: null,
+      })),
       stats: {
         active: active.length,
         acknowledged: active.filter((event) => event.status === 'acknowledged').length,
@@ -970,6 +991,20 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       total: this.safetyEvents.length,
       offset,
       limit,
+    };
+  }
+
+  async testSafetyNotification(): Promise<{
+    result: string;
+    sent: number;
+    requested: number;
+    failureReasons: string[];
+  }> {
+    return {
+      result: this.safetyContacts.length ? 'sent' : 'failed',
+      sent: this.safetyContacts.length,
+      requested: this.safetyContacts.length,
+      failureReasons: this.safetyContacts.length ? [] : ['No safety contacts'],
     };
   }
 

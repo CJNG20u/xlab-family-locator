@@ -50,10 +50,6 @@ function tripSpeedLabel(speed: number | null, unitSystem: UnitSystem): string {
   return speed === null ? 'Speed unavailable' : formatSpeed(speed, unitSystem);
 }
 
-function completenessLabel(trip: TripRecord): string {
-  if (trip.recordedPoints < 2) return 'Insufficient GPS data';
-  return `${trip.dataCompletenessPercent.toFixed(0)}% sample coverage`;
-}
 
 function movementIcon(type: TripMovementType): 'Car' | 'Footprints' | 'Bike' | 'HelpCircle' | 'MapPin' {
   switch (type) {
@@ -89,6 +85,10 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
     snapshot.settings.unitSystem
   );
   const totalDuration = formatDuration(Math.round(panel.tripsTotalDuration));
+  const playbackTrip = panel.tripsData.find((trip) => trip.id === panel.tripPlaybackId) ?? null;
+  const playbackElapsed = playbackTrip && playbackTrip.routePoints.length > 1
+    ? Math.round(playbackTrip.durationMinutes * panel.tripPlaybackIndex / (playbackTrip.routePoints.length - 1))
+    : 0;
   const totalRecordedDistance = formatDistance(
     panel.tripsTotalRecordedDistance,
     snapshot.settings.unitSystem
@@ -97,6 +97,9 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
     panel.tripsTotalEstimatedDistance,
     snapshot.settings.unitSystem
   );
+  const summaryDistance = panel.tripsTotalDistanceAvailable
+    ? `${panel.tripsTotalEstimatedDistance > 0 ? '~' : ''}${totalDistance}${panel.tripsTotalEstimatedDistance > 0 ? ' estimated' : ''}`
+    : 'Distance unavailable';
 
   return html`
     <div class="flex h-full w-full flex-col overflow-hidden lg:flex-row">
@@ -123,16 +126,27 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
             <div>
               <h2 class="text-sm font-semibold text-zinc-100">Trip History</h2>
               <p class="mt-0.5 text-xs tabular-nums text-zinc-400">
-                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${panel.tripsTotalDistanceAvailable ? `${totalDistance}${panel.tripsTotalDistancePartial ? ' partial total' : ''}` : 'Distance unavailable'} · ${totalDuration}
+                ${panel.tripsTotal} trip${panel.tripsTotal === 1 ? '' : 's'} · ${summaryDistance} · ${totalDuration}${panel.tripsTotalDistancePartial ? ' · partial total' : ''}
               </p>
-              ${panel.tripsTotalDistanceAvailable && (panel.tripsTotalEstimatedDistance > 0 || panel.tripsTotalDistancePartial)
-                ? html`<p class="mt-0.5 text-[10px] text-zinc-500">Recorded ${totalRecordedDistance} · Estimated across gaps ${totalEstimatedDistance}${panel.tripsTotalDistancePartial ? ' · some trips lack distance' : ''}</p>`
+              ${panel.tripsTotalDistanceAvailable && (panel.tripsTotalEstimatedDistance > 0 || panel.tripsDistanceUnavailableCount > 0)
+                ? html`<p class="mt-0.5 text-[10px] text-zinc-500">Recorded ${totalRecordedDistance} · Estimated across gaps ${totalEstimatedDistance}${panel.tripsDistanceUnavailableCount > 0 ? ` · ${panel.tripsDistanceUnavailableCount} trip(s) lack distance` : ''}</p>`
                 : nothing}
             </div>
-            <div class="flex flex-wrap justify-end gap-1.5">
+            <div class="flex flex-wrap items-center justify-end gap-1.5">
               <button type="button" class="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5 disabled:opacity-50" ?disabled=${panel.tripsLoading} @click=${() => void panel.loadTrips()}>${icon('RefreshCw', { size: 13, className: panel.tripsLoading ? 'animate-spin' : '' })}<span>Refresh</span></button>
-              <button type="button" class="inline-flex min-h-[34px] items-center rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5" @click=${() => void panel.exportTrips('csv')}>CSV</button>
-              <button type="button" class="inline-flex min-h-[34px] items-center rounded-lg border border-white/10 px-2.5 text-xs text-zinc-300 hover:bg-white/5" @click=${() => void panel.exportTrips('gpx')}>GPX</button>
+              <select aria-label="Export trip history" class="min-h-[34px] rounded-lg border border-white/10 bg-[#0b0e12] px-2 text-xs text-zinc-300" @change=${(event: Event) => { const value = (event.target as HTMLSelectElement).value as 'csv' | 'gpx' | ''; if (value) void panel.exportTrips(value); (event.target as HTMLSelectElement).value = ''; }}>
+                <option value="">Export…</option>
+                <option value="csv">Export CSV</option>
+                <option value="gpx">Export GPX</option>
+              </select>
+              <div class="relative">
+                <button type="button" class="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-white/10 text-zinc-300 hover:bg-white/5" aria-label="Trip actions" @click=${() => (panel.tripsMenuOpen = !panel.tripsMenuOpen)}>${icon('ListFilter', { size: 14 })}</button>
+                ${panel.tripsMenuOpen
+                  ? html`<div class="absolute right-0 top-full z-20 mt-1 w-44 rounded-xl border border-white/10 bg-[#0b0e12] p-1 shadow-2xl">
+                      <button type="button" class="w-full rounded-lg px-2.5 py-2 text-left text-[11px] text-rose-300 hover:bg-white/5" @click=${() => { panel.tripsMenuOpen = false; panel.pendingDeleteVisibleTrips = true; }}>Delete visible trips</button>
+                    </div>`
+                  : nothing}
+              </div>
             </div>
           </div>
 
@@ -207,13 +221,13 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
               >${member.name.split(' ')[0]}</button>`
             )}
           </div>
-          <div class="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.06] pt-2 text-[11px]">
-            ${panel.pendingDeleteVisibleTrips
-              ? html`<span class="text-rose-200">Delete ${panel.tripsData.length} visible trip records?</span>
-                  <button type="button" class="rounded-md border border-white/10 px-2 py-1 text-zinc-300" @click=${() => (panel.pendingDeleteVisibleTrips = false)}>Cancel</button>
-                  <button type="button" class="rounded-md bg-rose-600 px-2 py-1 font-semibold text-white" @click=${() => void panel.removeVisibleTrips()}>Delete visible</button>`
-              : html`<button type="button" class="text-zinc-500 hover:text-rose-300" @click=${() => (panel.pendingDeleteVisibleTrips = true)}>Delete visible trips</button>`}
-          </div>
+          ${panel.pendingDeleteVisibleTrips
+            ? html`<div class="flex flex-wrap items-center justify-end gap-2 border-t border-rose-500/20 pt-2 text-[11px] text-rose-200">
+                Delete ${panel.tripsData.length} visible trip records?
+                <button type="button" class="rounded-md border border-white/10 px-2 py-1 text-zinc-300" @click=${() => (panel.pendingDeleteVisibleTrips = false)}>Cancel</button>
+                <button type="button" class="rounded-md bg-rose-600 px-2 py-1 font-semibold text-white" @click=${() => void panel.removeVisibleTrips()}>Delete visible</button>
+              </div>`
+            : nothing}
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[0.06] pt-2 text-[11px] text-zinc-300" aria-label="Route legend">
             <span class="inline-flex items-center gap-1.5 text-emerald-300">
               <span class="inline-block h-0.5 w-5 rounded-full bg-emerald-400"></span>
@@ -232,6 +246,22 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
             </span>
           </div>
         </div>
+
+        ${playbackTrip
+          ? html`<div class="sticky top-[var(--trips-header-height,0px)] z-10 border-b border-cyan-400/20 bg-[#081018]/95 px-3 py-2 backdrop-blur-md">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
+                <div class="flex items-center gap-2">
+                  <button type="button" class="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500 text-black" aria-label=${panel.tripPlaybackPlaying ? 'Pause playback' : 'Play playback'} @click=${() => panel.toggleTripPlayback()}>${icon(panel.tripPlaybackPlaying ? 'Pause' : 'Play', { size: 14 })}</button>
+                  <span><strong>Playback</strong> · recorded point ${panel.tripPlaybackIndex + 1}/${playbackTrip.routePoints.length} · ~${playbackElapsed} min</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  ${[1, 2, 4].map((speed) => html`<button type="button" class="rounded border px-1.5 py-0.5 ${panel.tripPlaybackSpeed === speed ? 'border-cyan-400/50 text-cyan-200' : 'border-white/10 text-zinc-500'}" @click=${() => panel.setTripPlaybackSpeed(speed)}>${speed}×</button>`)}
+                  <button type="button" class="rounded border border-white/10 px-1.5 py-0.5 text-zinc-400" @click=${() => panel.stopTripPlayback()}>Exit</button>
+                </div>
+              </div>
+              <input type="range" min="0" max=${Math.max(0, playbackTrip.routePoints.length - 1)} .value=${String(panel.tripPlaybackIndex)} @input=${(event: Event) => panel.seekTripPlayback(Number((event.target as HTMLInputElement).value))} class="mt-1.5 w-full accent-cyan-400" aria-label="Trip playback timeline" />
+            </div>`
+          : nothing}
 
         <div class="space-y-3 p-3">
           ${panel.tripsError ? errorBanner(panel.tripsError) : nothing}
@@ -328,7 +358,7 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
                       <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
                         <span>${trip.status === 'active' ? `Updated ${formatRelativeTime(trip.lastUpdatedIso)}` : `Ended ${formatClockTime(trip.endedAtIso ?? trip.lastUpdatedIso)}`}</span>
                         <span aria-hidden="true">·</span>
-                        <span>${completenessLabel(trip)}</span>
+                        <span>${trip.recordedPoints >= 2 ? `Temporal coverage ${trip.dataCompletenessPercent.toFixed(0)}% · ${trip.recordedPoints} samples · ${trip.averageSampleIntervalSeconds !== null ? `${Math.round(trip.averageSampleIntervalSeconds)}s avg interval` : 'interval unknown'}` : 'Insufficient GPS data'}</span>
                         <span aria-hidden="true">·</span>
                         <span class="${trip.routeConfidence === 'low' || trip.routeConfidence === 'unavailable' ? 'text-amber-300' : 'text-zinc-400'}">
                           ${trip.routeConfidence === 'unavailable' ? 'Route unavailable' : `${trip.routeConfidence[0]?.toUpperCase()}${trip.routeConfidence.slice(1)} route confidence`}

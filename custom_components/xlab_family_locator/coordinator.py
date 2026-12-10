@@ -32,8 +32,10 @@ from .const import (
     CONF_MAP_ATTRIBUTION,
     CONF_MAP_SOURCE,
     CONF_MAP_TILE_URL,
+    CONF_ROUTING_PROVIDER,
     CONF_TRIP_AUTO_LOCATION_REFRESH,
     DEFAULT_OPTIONS,
+    DOMAIN,
     LEGACY_MAP_SOURCE_CARTO,
     LOCATION_REQUEST_MAX_PER_HOUR,
     LOCATION_REQUEST_MIN_INTERVAL_SECONDS,
@@ -43,6 +45,7 @@ from .const import (
     MAP_SOURCES,
     OPENFREEMAP_ATTRIBUTION,
     TRIP_AUTO_LOCATION_REFRESH_INTERVAL_SECONDS,
+    VERSION,
 )
 from .history import recorder_is_available
 from .models import MemberConfig, MemberValidationError, validate_settings_patch
@@ -126,6 +129,7 @@ class FamilyLocatorData:
         await self.safety_manager.async_purge(
             int(self.options.get("alert_history_retention_days", 90))
         )
+        await self.safety_manager.async_recover_pending(self.store.members, self.options)
         self._unsub_safety_action = self.hass.bus.async_listen(
             "mobile_app_notification_action", self._handle_safety_action
         )
@@ -167,6 +171,7 @@ class FamilyLocatorData:
         self._listeners.clear()
         await self.trip_manager.async_save()
         await self.alert_manager.async_stop()
+        await self.safety_manager.async_stop()
         await self.store.async_save()
 
     @callback
@@ -558,6 +563,7 @@ class FamilyLocatorData:
                 "totalRecordedDistanceMiles": 0.0,
                 "totalEstimatedDistanceMiles": 0.0,
                 "totalDistancePartial": False,
+                "distanceUnavailableTripCount": 0,
                 "totalDurationMinutes": 0.0,
                 "offset": max(0, offset),
                 "limit": min(max(1, limit), 100),
@@ -611,6 +617,55 @@ class FamilyLocatorData:
             "truncated": truncated,
             "addressAvailable": address_available,
             "source": source,
+        }
+
+    async def async_export_diagnostics(self, user: Any) -> dict[str, Any]:
+        """Return a privacy-safe diagnostic JSON document."""
+        if not is_active_admin(user):
+            raise PermissionError("diagnostics_unauthorized")
+        members: list[dict[str, Any]] = []
+        for member in self.store.members:
+            diag = await self.trip_manager.async_member_diagnostics(
+                member,
+                self.trip_settings,
+                int(self.options.get("stale_after_minutes", 15)),
+            )
+            members.append(
+                {
+                    "platform": diag.get("platform"),
+                    "deviceModel": diag.get("deviceModel"),
+                    "trackerEntityId": diag.get("trackerEntityId"),
+                    "recorderAvailable": diag.get("recorderAvailable"),
+                    "freshness": diag.get("freshness"),
+                    "lastGpsUpdateIso": diag.get("lastGpsUpdateIso"),
+                    "accuracyMeters": diag.get("accuracyMeters"),
+                    "notificationAvailable": diag.get("notificationAvailable"),
+                    "capabilities": diag.get("capabilities"),
+                    "missingCapabilities": diag.get("missingCapabilities"),
+                    "acceptedSamples": diag.get("acceptedSamples"),
+                    "rejectedSamples": diag.get("rejectedSamples"),
+                    "rejectionReasons": diag.get("rejectionReasons"),
+                }
+            )
+        payload = {
+            "integration": {
+                "domain": DOMAIN,
+                "version": VERSION,
+                "homeAssistantVersion": self.hass.config.version,
+            },
+            "generatedAtIso": datetime.now(UTC).isoformat(),
+            "members": members,
+            "routing": {
+                "provider": self.options.get(CONF_ROUTING_PROVIDER, "disabled"),
+                "available": self.routing_manager.status(self.options)["available"],
+            },
+        }
+        import json
+
+        return {
+            "filename": f"xlab-diagnostics-{datetime.now(UTC).strftime('%Y%m%d-%H%M')}.json",
+            "mime": "application/json",
+            "content": json.dumps(payload, indent=2),
         }
 
     async def async_route_to_place(

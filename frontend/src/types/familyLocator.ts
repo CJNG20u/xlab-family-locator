@@ -361,7 +361,7 @@ export interface SafetyEvent {
   eventType: SafetyEventType;
   memberId: string;
   createdAtIso: string;
-  status: 'active' | 'acknowledged' | 'resolved' | 'cancelled';
+  status: 'pending' | 'active' | 'acknowledged' | 'resolved' | 'cancelled';
   message: string;
   locationLabel: string | null;
   locationAgeMinutes: number | null;
@@ -385,6 +385,14 @@ export interface SafetyStatus {
     cancellationSeconds: number;
   };
   activeEvents: SafetyEvent[];
+  contacts: Array<{
+    memberId: string;
+    name: string;
+    platform: 'android' | 'ios' | 'other';
+    deviceModel: string;
+    available: boolean;
+    reason: string | null;
+  }>;
   stats: {
     active: number;
     acknowledged: number;
@@ -615,6 +623,7 @@ export interface TripHistoryResult {
   totalRecordedDistanceMiles: number;
   totalEstimatedDistanceMiles: number;
   totalDistancePartial: boolean;
+  distanceUnavailableTripCount: number;
   totalDurationMinutes: number;
   offset: number;
   limit: number;
@@ -643,6 +652,12 @@ export interface TripExportResult {
   tripCount: number;
 }
 
+export interface DiagnosticsExport {
+  filename: string;
+  mime: string;
+  content: string;
+}
+
 export interface HaUser {
   id: string;
   name: string;
@@ -668,6 +683,7 @@ export interface FamilyLocatorAdapter {
   removeTrips(tripIds: string[]): Promise<{ removed: number }>;
   exportTrips(query: TripHistoryQuery, format: 'csv' | 'gpx'): Promise<TripExportResult>;
   routeToPlace(memberId: string, placeId: string): Promise<RoutingResult>;
+  exportDiagnostics(): Promise<DiagnosticsExport>;
   listUsers(): Promise<HaUser[]>;
   getMemberDiagnostics(memberId: string): Promise<MemberDiagnostics>;
   addPlace(input: PlaceInput): Promise<SavedPlace>;
@@ -697,6 +713,12 @@ export interface FamilyLocatorAdapter {
   cancelSafetyEvent(eventId: string): Promise<SafetyEvent>;
   resolveSafetyEvent(eventId: string, note?: string): Promise<SafetyEvent>;
   querySafetyHistory(offset?: number, limit?: number): Promise<SafetyHistoryResult>;
+  testSafetyNotification(): Promise<{
+    result: string;
+    sent: number;
+    requested: number;
+    failureReasons: string[];
+  }>;
   updateSafetySettings(patch: {
     enabled?: boolean;
     contact_member_ids?: string[];

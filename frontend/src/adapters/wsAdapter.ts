@@ -17,6 +17,7 @@ import type {
   MemberDiagnostics,
   SavedPlace,
   SmartAlert,
+  DiagnosticsExport,
   RoutingResult,
   TripExportResult,
   TripHistoryQuery,
@@ -43,6 +44,7 @@ const COMMANDS = {
   tripsRemove: 'xlab_family_locator/trips/remove',
   tripsExport: 'xlab_family_locator/trips/export',
   routingRoute: 'xlab_family_locator/routing/route',
+  diagnosticsExport: 'xlab_family_locator/diagnostics/export',
   usersList: 'xlab_family_locator/users/list',
   placeAdd: 'xlab_family_locator/places/add',
   placeUpdate: 'xlab_family_locator/places/update',
@@ -62,6 +64,7 @@ const COMMANDS = {
   safetyResolve: 'xlab_family_locator/safety/resolve',
   safetyHistory: 'xlab_family_locator/safety/history',
   safetySettings: 'xlab_family_locator/safety/settings/update',
+  safetyTest: 'xlab_family_locator/safety/test',
 } as const;
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'offline';
@@ -254,6 +257,10 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
     });
   }
 
+  async exportDiagnostics(): Promise<DiagnosticsExport> {
+    return this.call<DiagnosticsExport>({ type: COMMANDS.diagnosticsExport });
+  }
+
   async routeToPlace(memberId: string, placeId: string): Promise<RoutingResult> {
     return this.call<RoutingResult>({
       type: COMMANDS.routingRoute,
@@ -420,6 +427,17 @@ export class HomeAssistantWsAdapter implements FamilyLocatorAdapter {
       type: COMMANDS.safetyHistory,
       offset,
       limit,
+    });
+  }
+
+  async testSafetyNotification(): Promise<{
+    result: string;
+    sent: number;
+    requested: number;
+    failureReasons: string[];
+  }> {
+    return this.call({
+      type: COMMANDS.safetyTest,
     });
   }
 

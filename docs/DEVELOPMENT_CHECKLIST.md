@@ -64,3 +64,7 @@
 - [x] Existing data compatibility; additive stores/schema.
 - [x] Backend/frontend tests, HACS, Hassfest and artifact validation.
 - [x] Version 0.5.0 release.
+- [x] v0.5.1 SOS cancellation window, duplicate protection and restart recovery.
+- [x] v0.5.1 recipient-device acknowledgment validation.
+- [x] v0.5.1 routing decoder/cache/response validation.
+- [x] v0.5.1 compact Safety/Trips mobile polish and diagnostics export.

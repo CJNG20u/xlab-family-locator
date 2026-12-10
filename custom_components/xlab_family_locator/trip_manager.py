@@ -427,6 +427,9 @@ class HistoryQuery:
                 2,
             ),
             "totalDistancePartial": any(not trip.distance_available for trip in self.trips),
+            "distanceUnavailableTripCount": sum(
+                1 for trip in self.trips if not trip.distance_available
+            ),
             "totalDurationMinutes": round(sum(trip.duration_minutes for trip in self.trips), 1),
             "offset": max(0, offset),
             "limit": min(max(1, limit), TRIP_QUERY_MAX_LIMIT),

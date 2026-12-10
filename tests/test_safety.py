@@ -49,7 +49,12 @@ async def setup(
     manager = SafetyManager(hass, store)
     manager.bind_member_provider(lambda: people)
     await manager.async_update_settings(
-        {"enabled": True, "contact_member_ids": [people[-1].id]}, people
+        {
+            "enabled": True,
+            "contact_member_ids": [people[-1].id],
+            "cancellation_seconds": 0,
+        },
+        people,
     )
     return manager, store
 
@@ -178,3 +183,97 @@ async def test_safety_history_and_settings_are_local(
     assert manager.status_payload()["settings"]["contactMemberIds"] == [contact.id]
     await manager.async_update_settings({"include_location": False}, [first, contact])
     assert store.safety_settings["include_location"] is False
+
+
+async def test_sos_cancellation_window_and_duplicate_prevention(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    first = person()
+    contact = person("contact_1", "Contact One")
+    contact.device_id = "device_1"
+    set_location(hass)
+    set_location(hass, "contact_1")
+    manager, _ = await setup(hass, [first, contact])
+    await manager.async_update_settings(
+        {
+            "enabled": True,
+            "contact_member_ids": [contact.id],
+            "cancellation_seconds": 30,
+        },
+        [first, contact],
+    )
+    event = await manager.async_trigger(
+        "sos", first.id, "", [first, contact], dict(DEFAULT_OPTIONS)
+    )
+    assert event["status"] == "pending"
+    assert notifications == []
+    with pytest.raises(SafetyValidationError):
+        await manager.async_trigger("sos", first.id, "", [first, contact], dict(DEFAULT_OPTIONS))
+    cancelled = await manager.async_cancel(event["id"], "admin")
+    assert cancelled.status == "cancelled"
+    assert notifications == []
+
+
+async def test_pending_sos_is_recovered_after_reload(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    first = person()
+    contact = person("contact_1", "Contact One")
+    contact.device_id = "device_1"
+    set_location(hass)
+    set_location(hass, "contact_1")
+    manager, _ = await setup(hass, [first, contact])
+    await manager.async_update_settings(
+        {
+            "enabled": True,
+            "contact_member_ids": [contact.id],
+            "cancellation_seconds": 30,
+        },
+        [first, contact],
+    )
+    event = await manager.async_trigger(
+        "sos", first.id, "", [first, contact], dict(DEFAULT_OPTIONS)
+    )
+    await manager.async_stop()
+    reloaded_store = AlertStore(hass, "safety_test")
+    await reloaded_store.async_load()
+    reloaded = SafetyManager(hass, reloaded_store)
+    reloaded.bind_member_provider(lambda: [first, contact])
+    await reloaded.async_recover_pending([first, contact], dict(DEFAULT_OPTIONS))
+    stored = reloaded.store.get_safety_event(event["id"])
+    assert stored is not None
+    assert stored.status == "active"
+    assert len(notifications) == 1
+
+
+async def test_recipient_removed_during_dispatch_is_not_notified(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = person()
+    first_contact = person("contact_1", "Contact One")
+    second_contact = person("contact_2", "Contact Two")
+    set_location(hass)
+    set_location(hass, "contact_1")
+    set_location(hass, "contact_2")
+    manager, _ = await setup(hass, [first, first_contact, second_contact])
+    await manager.async_update_settings(
+        {
+            "enabled": True,
+            "contact_member_ids": [first_contact.id, second_contact.id],
+            "cancellation_seconds": 0,
+        },
+        [first, first_contact, second_contact],
+    )
+    sends: list[str] = []
+
+    async def remove_second(_hass, recipient, **_kwargs):
+        sends.append(recipient.id)
+        manager.store.safety_settings["contact_member_ids"] = [first_contact.id]
+        return True, None
+
+    monkeypatch.setattr(safety_manager_module, "async_send_companion_notification", remove_second)
+    event = await manager.async_trigger(
+        "sos", first.id, "", [first, first_contact, second_contact], dict(DEFAULT_OPTIONS)
+    )
+    assert sends == [first_contact.id]
+    assert event["notificationResult"] == "partial"

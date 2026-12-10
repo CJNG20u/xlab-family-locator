@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import math
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -17,6 +19,7 @@ from .const import (
     CONF_ROUTING_URL,
     ROUTING_CACHE_SECONDS,
     ROUTING_MIN_INTERVAL_SECONDS,
+    ROUTING_PROVIDERS,
 )
 
 
@@ -48,6 +51,8 @@ class RoutingManager:
         self.hass = hass
         self._cache: dict[tuple[Any, ...], tuple[float, RoutingResult]] = {}
         self._last_request = 0.0
+        self._semaphore = asyncio.Semaphore(2)
+        self._max_cache_entries = 64
 
     def status(self, options: dict[str, Any]) -> dict[str, Any]:
         provider = str(options.get(CONF_ROUTING_PROVIDER, "disabled"))
@@ -80,6 +85,7 @@ class RoutingManager:
             round(destination[0], 4),
             round(destination[1], 4),
         )
+        self._purge_cache()
         cached = self._cache.get(key)
         if cached and time.monotonic() - cached[0] < ROUTING_CACHE_SECONDS:
             return cached[1]
@@ -88,15 +94,28 @@ class RoutingManager:
         self._last_request = time.monotonic()
         request_seconds = int(options.get(CONF_ROUTING_TIMEOUT, 10))
 
-        try:
-            if provider == "osrm":
-                result = await self._osrm(url, origin, destination, request_seconds)
-            else:
-                result = await self._valhalla(url, origin, destination, request_seconds)
-        except (TimeoutError, OSError, ValueError) as err:
-            raise RoutingUnavailable(f"Routing provider failed: {err}") from err
+        if provider not in ROUTING_PROVIDERS or provider == "disabled":
+            raise RoutingUnavailable("Unsupported routing provider")
+        async with self._semaphore:
+            try:
+                if provider == "osrm":
+                    result = await self._osrm(url, origin, destination, request_seconds)
+                else:
+                    result = await self._valhalla(url, origin, destination, request_seconds)
+            except (TimeoutError, OSError, ValueError) as err:
+                raise RoutingUnavailable(f"Routing provider failed: {err}") from err
+        _validate_result(result)
+        self._purge_cache()
+        if len(self._cache) >= self._max_cache_entries:
+            oldest = min(self._cache, key=lambda item: self._cache[item][0])
+            self._cache.pop(oldest, None)
         self._cache[key] = (time.monotonic(), result)
         return result
+
+    def _purge_cache(self) -> None:
+        cutoff = time.monotonic() - ROUTING_CACHE_SECONDS
+        for key in [key for key, value in self._cache.items() if value[0] < cutoff]:
+            self._cache.pop(key, None)
 
     async def _osrm(
         self,
@@ -117,15 +136,12 @@ class RoutingManager:
         route = (data.get("routes") or [None])[0]
         if not isinstance(route, dict):
             raise RoutingUnavailable("Routing provider returned no route")
+        coordinates = _clean_coordinates((route.get("geometry") or {}).get("coordinates") or [])
         return RoutingResult(
             provider="osrm",
             distance_miles=float(route.get("distance") or 0) / 1609.344,
             duration_minutes=float(route.get("duration") or 0) / 60,
-            coordinates=[
-                [float(point[0]), float(point[1])]
-                for point in (route.get("geometry") or {}).get("coordinates") or []
-                if isinstance(point, (list, tuple)) and len(point) >= 2
-            ],
+            coordinates=coordinates,
         )
 
     async def _valhalla(
@@ -157,15 +173,49 @@ class RoutingManager:
             pass
         coordinates: list[list[float]] = []
         for leg in trip.get("legs") or []:
-            geometry = leg.get("geometry")
-            if isinstance(geometry, str):
-                coordinates.extend(_decode_polyline(geometry))
+            shape = leg.get("shape")
+            if isinstance(shape, str) and shape:
+                coordinates.extend(_decode_polyline(shape))
         return RoutingResult(
             provider="valhalla",
-            distance_miles=distance_miles,
+            distance_miles=distance_miles * 0.621371,
             duration_minutes=float(summary.get("time") or 0) / 60,
             coordinates=coordinates,
         )
+
+
+def _clean_coordinates(values: Any) -> list[list[float]]:
+    coordinates: list[list[float]] = []
+    for point in values or []:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            continue
+        try:
+            lng = float(point[0])
+            lat = float(point[1])
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(lng) and math.isfinite(lat) and -180 <= lng <= 180 and -90 <= lat <= 90:
+            coordinates.append([lng, lat])
+    return coordinates
+
+
+def _validate_result(result: RoutingResult) -> None:
+    if (
+        not math.isfinite(result.distance_miles)
+        or not math.isfinite(result.duration_minutes)
+        or result.distance_miles < 0
+        or result.duration_minutes < 0
+    ):
+        raise RoutingUnavailable("Routing provider returned invalid measurements")
+    for coordinate in result.coordinates:
+        if (
+            len(coordinate) != 2
+            or not math.isfinite(coordinate[0])
+            or not math.isfinite(coordinate[1])
+            or not -180 <= coordinate[0] <= 180
+            or not -90 <= coordinate[1] <= 90
+        ):
+            raise RoutingUnavailable("Routing provider returned invalid coordinates")
 
 
 def _validate_url(value: str) -> str:

@@ -257,7 +257,9 @@ These are release blockers, not suggestions.
 - Reject NaN/infinite values, invalid coordinates, radius, thresholds, cooldowns, grace periods and schedule formats server-side.
 - Alert history is bounded, local and never modifies Recorder.
 - Safety history is local, bounded and stores labels/ages/battery, not raw coordinates.
-- Routing is optional; estimated road routes must be visually distinct from recorded GPS.
+- SOS has a server-side cancellation window, duplicate prevention and pending-event recovery. Acknowledgment actions require an authorized original recipient device for that event.
+- Safety status distinguishes pending, cancelled, service-accepted, failed, acknowledged and resolved.
+- Routing is optional; estimated road routes must be visually distinct from recorded GPS. Validate provider geometry/measurements, bound caches, cap concurrency and reject credentialed URLs.
 
 ---
 
@@ -374,6 +376,8 @@ Every release candidate must pass:
 - Routing disabled/consent/URL validation and provider failure handling.
 - Trip playback, deletion, CSV/GPX exports and duplicate-fix dwell protection.
 - Companion capability diagnostics and missing-sensor handling.
+- SOS pending/cancellation/restart recovery, duplicate prevention, recipient removal and replay-safe acknowledgments.
+- Valhalla shape decoding, invalid routing responses, bounded routing cache and diagnostics export.
 - Arrival/departure hysteresis, drift, overlapping zones, stale/unavailable handling and restart baselining.
 - Scheduled weekday/timezone/midnight-window evaluation and once-per-occurrence behavior.
 - Battery threshold crossing/recovery/charging, notification cooldown and service failure history.
@@ -444,6 +448,13 @@ Do not expand beyond v0.5.x in this release line. Do not simulate unfinished fea
 ---
 
 ## 13. Roadmap
+
+### v0.5.1 — implemented
+- Compact mobile Safety Center and trip playback/export controls.
+- Server-side SOS cancellation, duplicates and restart recovery.
+- Original-recipient actionable acknowledgment validation.
+- Routing geometry/cache/response validation.
+- Trip summary/data-quality and diagnostics export polish.
 
 ### v0.5.0 — implemented
 - Safety Center with manual SOS and voluntary check-ins.
