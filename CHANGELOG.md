@@ -4,6 +4,13 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-10
+
+### Fixed
+
+- Declared the optional `recorder` component in `after_dependencies` so Hassfest validates the integration correctly.
+- Version bumped to 0.2.1. No runtime trip behavior changed from 0.2.0.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
