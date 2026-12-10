@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Local map sources: AMOLED canvas, optional CARTO dark raster, optional self-hosted raster tiles.
 - Mobile bottom navigation with safe-area support and a narrow-mode Home Assistant sidebar button.
 - Hassfest, HACS, Python, frontend and release-artifact GitHub Actions workflows.
-- Automated backend tests (32) and frontend tests (17), plus production bundle checks for mock-data isolation and local assets.
+- Automated backend tests (34) and frontend tests (17), plus production bundle checks for mock-data isolation and local assets.
 - Brand icon, SECURITY.md, CONTRIBUTING.md, AGENTS.md and release verification script.
 
 ### Security

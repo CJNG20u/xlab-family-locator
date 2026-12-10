@@ -55,3 +55,16 @@ async def test_unload_removes_data_and_panel(hass: HomeAssistant, entry_options:
     await hass.async_block_till_done()
 
     assert entry.entry_id not in hass.data.get(DOMAIN, {})
+
+
+async def test_reload_recreates_data_and_panel(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    """Reloading replaces the data object and re-registers the panel."""
+    first = hass.data[DOMAIN][config_entry.entry_id]
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    second = hass.data[DOMAIN][config_entry.entry_id]
+    assert second is not first
+    assert "xlab-family-locator" in hass.data[frontend.DATA_PANELS]
