@@ -43,3 +43,21 @@ def test_release_archive_allows_only_brand_images(tmp_path: Path) -> None:
         bundle.writestr("xlab_family_locator/brand/icon.png", b"brand-icon")
         bundle.writestr("xlab_family_locator/manifest.json", b"{}")
     VERIFY_RELEASE.validate_release_archive(archive)
+
+
+def test_repository_scan_rejects_root_level_reference_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(VERIFY_RELEASE, "ROOT", tmp_path)
+    (tmp_path / "Screenshot_20261210-leak.png").write_bytes(b"not-a-real-image")
+    with pytest.raises(SystemExit):
+        VERIFY_RELEASE.validate_reference_images()
+
+
+def test_repository_scan_rejects_reference_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(VERIFY_RELEASE, "ROOT", tmp_path)
+    (tmp_path / "docs" / "screenshots").mkdir(parents=True)
+    with pytest.raises(SystemExit):
+        VERIFY_RELEASE.validate_reference_images()

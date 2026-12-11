@@ -81,22 +81,16 @@ def validate_reference_images() -> None:
         if (ROOT / relative).exists():
             fail(f"forbidden reference-image directory present: {relative}")
 
-    for directory in ROOT.rglob("*"):
-        if not directory.is_dir():
+    for path in ROOT.rglob("*"):
+        if not path.is_file():
             continue
-        if any(part in IGNORED_WALK_DIRS for part in directory.parts):
+        relative = path.relative_to(ROOT)
+        if any(part in IGNORED_WALK_DIRS for part in relative.parts):
             continue
-        for path in directory.iterdir():
-            if not path.is_file():
-                continue
-            name = path.name
-            if any(marker in name for marker in REFERENCE_IMAGE_NAME_MARKERS):
-                fail(f"forbidden reference-image filename present: {path.relative_to(ROOT)}")
-            if (
-                path.suffix.lower() in IMAGE_SUFFIXES
-                and sha256_file(path) in REFERENCE_IMAGE_SHA256
-            ):
-                fail(f"forbidden reference image present: {path.relative_to(ROOT)}")
+        if any(marker in path.name for marker in REFERENCE_IMAGE_NAME_MARKERS):
+            fail(f"forbidden reference-image filename present: {relative}")
+        if path.suffix.lower() in IMAGE_SUFFIXES and sha256_file(path) in REFERENCE_IMAGE_SHA256:
+            fail(f"forbidden reference image present: {relative}")
 
 
 def validate_release_archive(archive: Path) -> None:
