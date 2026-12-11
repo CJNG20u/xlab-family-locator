@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -220,6 +220,7 @@ class SafetyManager:
             return event.to_payload()
 
         cancellation = int(self.settings.get("cancellation_seconds", 0) or 0)
+        event.dispatch_at = (now + timedelta(seconds=cancellation)).isoformat()
         event.status = "pending"
         event.notification_result = "pending"
         self.store.add_safety_event(event)
@@ -255,6 +256,7 @@ class SafetyManager:
         members: list[MemberConfig],
         options: dict[str, Any],
         now: datetime,
+        recovery_note: str | None = None,
     ) -> None:
         lock = self._dispatch_locks.setdefault(event_id, asyncio.Lock())
         async with lock:
@@ -288,6 +290,21 @@ class SafetyManager:
             text = self._message(event, sender, now)
             delivered_recipients: list[str] = []
             for recipient in event.recipient_member_ids:
+                current_event = self.store.get_safety_event(event_id)
+                if current_event is None or current_event.status != "pending":
+                    failures.append("Safety event cancelled before delivery")
+                    break
+                live_sender = next(
+                    (
+                        item
+                        for item in self._members(members)
+                        if item.id == event.member_id and item.consent_given
+                    ),
+                    None,
+                )
+                if live_sender is None:
+                    failures.append("Sender consent revoked before delivery")
+                    break
                 live = next(
                     (
                         item
@@ -313,20 +330,65 @@ class SafetyManager:
                     delivered_recipients.append(live.id)
                 else:
                     failures.append(reason or "Notification failed")
+            current_event = self.store.get_safety_event(event_id) or event
+            if current_event.status == "cancelled":
+                current_event.notification_result = (
+                    "sent" if sent == len(recipients) else "partial" if sent else "failed"
+                )
+                current_event.failure_reason = "; ".join(failures or ["Cancelled during dispatch"])[
+                    :240
+                ]
+                current_event.recipient_member_ids = delivered_recipients
+                self._dispatch_locks.pop(event_id, None)
+                await self.store.async_save()
+                return
+            event = current_event
             event.status = "active"
             event.notification_result = (
                 "sent" if sent == len(recipients) else "partial" if sent else "failed"
             )
-            event.failure_reason = "; ".join(failures)[:240] if failures else None
+            notes = list(failures)
+            if recovery_note and not notes:
+                notes.append(recovery_note)
+            event.failure_reason = "; ".join(notes)[:240] if notes else None
             event.recipient_member_ids = delivered_recipients
+            self._dispatch_locks.pop(event_id, None)
             await self.store.async_save()
 
     async def async_recover_pending(
         self, members: list[MemberConfig], options: dict[str, Any]
     ) -> None:
+        now = datetime.now(UTC)
         for event in list(self.store.safety_events):
-            if event.status == "pending":
-                await self._dispatch_event(event.id, members, options, datetime.now(UTC))
+            if event.status != "pending":
+                continue
+            dispatch_at = event.dispatch_at
+            if not dispatch_at:
+                try:
+                    dispatch_at = (
+                        datetime.fromisoformat(event.created_at)
+                        + timedelta(seconds=int(self.settings.get("cancellation_seconds", 0) or 0))
+                    ).isoformat()
+                except ValueError:
+                    dispatch_at = now.isoformat()
+            try:
+                due = datetime.fromisoformat(dispatch_at)
+            except ValueError:
+                due = now
+            remaining = (due - now).total_seconds()
+            if remaining > 0:
+                task = asyncio.create_task(
+                    self._dispatch_after(event.id, int(remaining), members, options, now)
+                )
+                self._pending_tasks[event.id] = task
+            else:
+                await self._dispatch_event(
+                    event.id,
+                    members,
+                    options,
+                    now,
+                    recovery_note=("Recovered after restart; cancellation window had expired"),
+                )
 
     async def async_stop(self) -> None:
         tasks = list(self._pending_tasks.values())
@@ -402,12 +464,17 @@ class SafetyManager:
             raise KeyError("safety_event_not_found")
         if event.status in ("resolved", "cancelled"):
             raise SafetyValidationError("Safety event is already closed")
+        event.status = status
         task = self._pending_tasks.pop(event_id, None)
         if task is not None:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        event.status = status
+        lock = self._dispatch_locks.get(event_id)
+        if lock is not None:
+            async with lock:
+                pass
+            self._dispatch_locks.pop(event_id, None)
         event.resolved_at = datetime.now(UTC).isoformat()
         event.resolved_by = str(actor)
         event.resolution_note = note[:240] if note else None

@@ -4,6 +4,56 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- Server-side SOS cancellation countdown with pending-event persistence and preserved remaining time after restart.
+- Pending-event recovery notes when the cancellation window expired while Home Assistant was offline.
+- Compact Safety contact cards with avatars, availability and explicit selection state.
+- Safety test notification action with service acceptance/failure reporting.
+- Diagnostics export containing version/platform/capability/health data only.
+- Trip playback sticky bar with play/pause, timeline, speed and exit controls.
+- Compact Trips Export selector and overflow deletion menu.
+- Trip summary recorded/estimated/unavailable distance breakdown.
+- Optional routing result units-aware parsing for OSRM and Valhalla.
+
+### Fixed
+
+- Sender consent and recipient authorization are rechecked before every safety notification invocation.
+- Delivery stops after sender/recipient revocation or contact removal.
+- Safety acknowledgments require the original recipient device and current authorization; replay and closed events are rejected.
+- SOS cancellation/dispatch races are serialized; cancellation stops remaining sends.
+- Duplicate pending/active SOS submissions are rejected.
+- Pending SOS dispatch tasks and dispatch locks are cleaned up on completion/unload.
+- Valhalla distance now respects the provider-declared miles/kilometers output instead of applying an incorrect fixed conversion.
+- Valhalla geometry uses the encoded shape, rejects malformed polylines and validates all coordinates.
+- Routing cache is bounded/expired and concurrent requests are capped.
+- Geofence dwell counts only distinct GPS timestamps.
+- Scheduled alerts use independent place membership and deadline evidence.
+- Trip summary no longer shows "Distance unavailable" when available estimated distances exist.
+- Data quality distinguishes temporal coverage, sample interval, route confidence and GPS gaps.
+
+### Changed
+
+- Safety Center mobile layout is more compact; detailed limitations are expandable.
+- Red is reserved for emergency/critical actions.
+- Trips header controls are compact and export/delete actions are consolidated.
+- Version bumped to 0.6.0 public beta.
+
+### Security
+
+- SOS dispatch revalidates live sender/recipient consent and current safety-contact membership.
+- Notification actions are bound to the original event recipient device.
+- Routing validates URLs, response units, geometry and measurements; SSRF-sensitive credentials are rejected.
+- Diagnostics exports exclude coordinates, addresses, tokens, credentials and notification content.
+- Participant-specific authorization remains administrator-only and is not exposed as an insecure partial feature.
+
+### Tests
+
+- Backend: 160 tests, including SOS pending/cancel/restart expiry, recipient and sender revocation during dispatch, unauthorized/replayed acknowledgments, Valhalla miles/kilometers fixtures, malformed routing values, bounded cache behavior, distinct GPS dwell and trip aggregation.
+- Frontend: 33 tests, including compact Safety/Trips controls, alert/place flows, playback and map rendering.
+
 ## [0.5.1] - 2026-12-10
 
 ### Fixed

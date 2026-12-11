@@ -176,7 +176,7 @@ export function renderSafety(panel: XlabFamilyLocatorPanel): TemplateResult {
                               <h4 class="text-sm font-semibold text-zinc-100">${eventLabel(event)} · ${member?.name ?? 'Unknown member'}</h4>
                               <span class="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">${statusLabel(event.status)}</span>
                             </div>
-                            <p class="mt-1 text-xs text-zinc-400">${formatDayAndTime(event.createdAtIso)} · ${event.notificationResult}${event.locationLabel ? ` · ${event.locationLabel}` : ''}${event.locationAgeMinutes !== null ? ` (${event.locationAgeMinutes} min old)` : ''}${event.batteryPercent !== null ? ` · battery ${event.batteryPercent}%` : ''}</p>
+                            <p class="mt-1 text-xs text-zinc-400">${formatDayAndTime(event.createdAtIso)} · ${event.notificationResult}${event.status === 'pending' && event.dispatchAtIso ? ` · dispatch scheduled ${formatDayAndTime(event.dispatchAtIso)}` : ''}${event.locationLabel ? ` · ${event.locationLabel}` : ''}${event.locationAgeMinutes !== null ? ` (${event.locationAgeMinutes} min old)` : ''}${event.batteryPercent !== null ? ` · battery ${event.batteryPercent}%` : ''}</p>
                             ${event.failureReason ? html`<p class="mt-1 text-[11px] text-rose-300">${event.failureReason}</p>` : nothing}
                             ${event.acknowledgedBy.length > 0 ? html`<p class="mt-1 text-[11px] text-emerald-300">Acknowledged by ${event.acknowledgedBy.join(', ')}</p>` : nothing}
                           </div>

@@ -374,6 +374,7 @@ export interface SafetyEvent {
   resolvedAtIso: string | null;
   resolvedBy: string | null;
   resolutionNote: string | null;
+  dispatchAtIso: string | null;
 }
 
 export interface SafetyStatus {

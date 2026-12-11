@@ -158,6 +158,7 @@ class RoutingManager:
                 {"lat": destination[0], "lon": destination[1]},
             ],
             "costing": "auto",
+            "units": "miles",
             "directions_options": {"units": "miles"},
         }
         session = async_get_clientsession(self.hass)
@@ -167,21 +168,42 @@ class RoutingManager:
         trip = data.get("trip")
         if not isinstance(trip, dict):
             raise RoutingUnavailable("Routing provider returned no trip")
-        summary = trip.get("summary") or {}
-        distance_miles = float(summary.get("length") or 0)
-        if str(payload["directions_options"]["units"]) == "miles":
-            pass
-        coordinates: list[list[float]] = []
-        for leg in trip.get("legs") or []:
-            shape = leg.get("shape")
-            if isinstance(shape, str) and shape:
+        return _parse_valhalla_trip(trip)
+
+
+def _parse_valhalla_trip(trip: dict[str, Any]) -> RoutingResult:
+    """Parse a Valhalla trip using its declared output units."""
+    summary = trip.get("summary")
+    if not isinstance(summary, dict):
+        raise RoutingUnavailable("Routing provider returned no trip summary")
+    try:
+        length = float(summary.get("length"))
+        seconds = float(summary.get("time"))
+    except (TypeError, ValueError) as err:
+        raise RoutingUnavailable("Routing provider returned invalid measurements") from err
+    units = str(trip.get("units") or "").lower()
+    if units in ("miles", "mile", "mi", "imperial"):
+        distance_miles = length
+    elif units in ("kilometers", "kilometres", "km", "metric"):
+        distance_miles = length * 0.621371
+    else:
+        raise RoutingUnavailable("Routing provider did not declare output units")
+    coordinates: list[list[float]] = []
+    for leg in trip.get("legs") or []:
+        if not isinstance(leg, dict):
+            continue
+        shape = leg.get("shape")
+        if isinstance(shape, str) and shape:
+            try:
                 coordinates.extend(_decode_polyline(shape))
-        return RoutingResult(
-            provider="valhalla",
-            distance_miles=distance_miles * 0.621371,
-            duration_minutes=float(summary.get("time") or 0) / 60,
-            coordinates=coordinates,
-        )
+            except (IndexError, ValueError) as err:
+                raise RoutingUnavailable("Routing provider returned malformed geometry") from err
+    return RoutingResult(
+        provider="valhalla",
+        distance_miles=distance_miles,
+        duration_minutes=seconds / 60,
+        coordinates=coordinates,
+    )
 
 
 def _clean_coordinates(values: Any) -> list[list[float]]:
@@ -254,5 +276,5 @@ def _decode_polyline(value: str) -> list[list[float]]:
             if byte < 0x20:
                 break
         lng += ~(result >> 1) if result & 1 else result >> 1
-        coordinates.append([lng / 1e6, lat / 1e6])
+        coordinates.extend(_clean_coordinates([[lng / 1e6, lat / 1e6]]))
     return coordinates

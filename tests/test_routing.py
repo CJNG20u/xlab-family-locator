@@ -103,3 +103,42 @@ async def test_routing_cache_is_bounded_and_expires(hass: HomeAssistant) -> None
         )
     manager._purge_cache()
     assert len(manager._cache) == 3
+
+
+def test_valhalla_distance_units_and_malformed_shape() -> None:
+    from custom_components.xlab_family_locator.routing import (
+        RoutingUnavailable,
+        _parse_valhalla_trip,
+    )
+
+    miles = _parse_valhalla_trip(
+        {
+            "units": "miles",
+            "summary": {"length": 8.4, "time": 1080},
+            "legs": [],
+        }
+    )
+    assert miles.distance_miles == pytest.approx(8.4)
+    assert miles.duration_minutes == pytest.approx(18)
+
+    kilometers = _parse_valhalla_trip(
+        {
+            "units": "kilometers",
+            "summary": {"length": 10, "time": 600},
+            "legs": [],
+        }
+    )
+    assert kilometers.distance_miles == pytest.approx(6.21371)
+
+    from custom_components.xlab_family_locator.routing import _validate_result
+
+    with pytest.raises(RoutingUnavailable):
+        _validate_result(
+            _parse_valhalla_trip(
+                {
+                    "units": "kilometers",
+                    "summary": {"length": float("nan"), "time": 600},
+                    "legs": [],
+                }
+            )
+        )

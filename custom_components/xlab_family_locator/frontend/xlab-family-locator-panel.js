@@ -40713,7 +40713,7 @@ function FN(e) {
                               <h4 class="text-sm font-semibold text-zinc-100">${PN(t)} · ${n?.name ?? "Unknown member"}</h4>
                               <span class="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">${NN(t.status)}</span>
                             </div>
-                            <p class="mt-1 text-xs text-zinc-400">${qM(t.createdAtIso)} · ${t.notificationResult}${t.locationLabel ? ` · ${t.locationLabel}` : ""}${t.locationAgeMinutes === null ? "" : ` (${t.locationAgeMinutes} min old)`}${t.batteryPercent === null ? "" : ` · battery ${t.batteryPercent}%`}</p>
+                            <p class="mt-1 text-xs text-zinc-400">${qM(t.createdAtIso)} · ${t.notificationResult}${t.status === "pending" && t.dispatchAtIso ? ` · dispatch scheduled ${qM(t.dispatchAtIso)}` : ""}${t.locationLabel ? ` · ${t.locationLabel}` : ""}${t.locationAgeMinutes === null ? "" : ` (${t.locationAgeMinutes} min old)`}${t.batteryPercent === null ? "" : ` · battery ${t.batteryPercent}%`}</p>
                             ${t.failureReason ? j`<p class="mt-1 text-[11px] text-rose-300">${t.failureReason}</p>` : M}
                             ${t.acknowledgedBy.length > 0 ? j`<p class="mt-1 text-[11px] text-emerald-300">Acknowledged by ${t.acknowledgedBy.join(", ")}</p>` : M}
                           </div>
@@ -41773,7 +41773,7 @@ function qN(e) {
               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
                 <div class="flex items-center gap-2">
                   <button type="button" class="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500 text-black" aria-label=${e.tripPlaybackPlaying ? "Pause playback" : "Play playback"} @click=${() => e.toggleTripPlayback()}>${Q(e.tripPlaybackPlaying ? "Pause" : "Play", { size: 14 })}</button>
-                  <span><strong>Playback</strong> · recorded point ${e.tripPlaybackIndex + 1}/${s.routePoints.length} · ~${c} min</span>
+                  <span><strong>Playback</strong> · started ${KM(s.startedAtIso)} · point ${e.tripPlaybackIndex + 1}/${s.routePoints.length} · ~${c} min</span>
                 </div>
                 <div class="flex items-center gap-1.5">
                   ${[

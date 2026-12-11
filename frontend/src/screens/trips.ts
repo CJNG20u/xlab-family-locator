@@ -252,7 +252,7 @@ export function renderTrips(panel: XlabFamilyLocatorPanel): TemplateResult {
               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
                 <div class="flex items-center gap-2">
                   <button type="button" class="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500 text-black" aria-label=${panel.tripPlaybackPlaying ? 'Pause playback' : 'Play playback'} @click=${() => panel.toggleTripPlayback()}>${icon(panel.tripPlaybackPlaying ? 'Pause' : 'Play', { size: 14 })}</button>
-                  <span><strong>Playback</strong> · recorded point ${panel.tripPlaybackIndex + 1}/${playbackTrip.routePoints.length} · ~${playbackElapsed} min</span>
+                  <span><strong>Playback</strong> · started ${formatClockTime(playbackTrip.startedAtIso)} · point ${panel.tripPlaybackIndex + 1}/${playbackTrip.routePoints.length} · ~${playbackElapsed} min</span>
                 </div>
                 <div class="flex items-center gap-1.5">
                   ${[1, 2, 4].map((speed) => html`<button type="button" class="rounded border px-1.5 py-0.5 ${panel.tripPlaybackSpeed === speed ? 'border-cyan-400/50 text-cyan-200' : 'border-white/10 text-zinc-500'}" @click=${() => panel.setTripPlaybackSpeed(speed)}>${speed}×</button>`)}

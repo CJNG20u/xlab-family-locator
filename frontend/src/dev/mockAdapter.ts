@@ -373,7 +373,7 @@ function baseSnapshot(): FamilyLocatorSnapshot {
       locationUpdateRequest: true,
     },
     viewer: { isAdmin: true, canConfigure: true, canView: true },
-    integration: { domain: 'xlab_family_locator', version: '0.5.1-dev', staleAfterMinutes: 15, recorderHistory: true },
+    integration: { domain: 'xlab_family_locator', version: '0.6.0-dev', staleAfterMinutes: 15, recorderHistory: true },
   };
 }
 
@@ -631,7 +631,7 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
     return {
       filename: 'xlab-diagnostics.json',
       mime: 'application/json',
-      content: JSON.stringify({ integration: { version: '0.5.1-dev' }, members: [] }),
+      content: JSON.stringify({ integration: { version: '0.6.0-dev' }, members: [] }),
     };
   }
 
@@ -946,6 +946,7 @@ export class MockFamilyLocatorAdapter implements FamilyLocatorAdapter {
       resolvedAtIso: null,
       resolvedBy: null,
       resolutionNote: null,
+      dispatchAtIso: null,
     };
     this.safetyEvents = [event, ...this.safetyEvents];
     this.emit();

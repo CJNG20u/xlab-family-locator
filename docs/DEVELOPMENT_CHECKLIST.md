@@ -68,3 +68,6 @@
 - [x] v0.5.1 recipient-device acknowledgment validation.
 - [x] v0.5.1 routing decoder/cache/response validation.
 - [x] v0.5.1 compact Safety/Trips mobile polish and diagnostics export.
+- [x] v0.6.0 SOS countdown preservation, sender/recipient revalidation during dispatch and expired-event recovery.
+- [x] v0.6.0 Valhalla units/geometry fixtures and routing cache/SSRF hardening.
+- [ ] Participant-user-linked authorization (deferred; administrator-only in public beta).

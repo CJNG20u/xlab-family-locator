@@ -40,6 +40,7 @@ class SafetyEvent:
     resolved_at: str | None = None
     resolved_by: str | None = None
     resolution_note: str | None = None
+    dispatch_at: str | None = None
 
     @classmethod
     def create(
@@ -130,6 +131,7 @@ class SafetyEvent:
             "resolvedAtIso": self.resolved_at,
             "resolvedBy": self.resolved_by,
             "resolutionNote": self.resolution_note,
+            "dispatchAtIso": self.dispatch_at,
         }
 
 

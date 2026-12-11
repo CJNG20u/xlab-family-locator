@@ -242,8 +242,9 @@ async def test_pending_sos_is_recovered_after_reload(
     await reloaded.async_recover_pending([first, contact], dict(DEFAULT_OPTIONS))
     stored = reloaded.store.get_safety_event(event["id"])
     assert stored is not None
-    assert stored.status == "active"
-    assert len(notifications) == 1
+    assert stored.status == "pending"
+    assert notifications == []
+    await reloaded.async_stop()
 
 
 async def test_recipient_removed_during_dispatch_is_not_notified(
@@ -277,3 +278,101 @@ async def test_recipient_removed_during_dispatch_is_not_notified(
     )
     assert sends == [first_contact.id]
     assert event["notificationResult"] == "partial"
+
+
+async def test_sender_consent_revoked_mid_dispatch_stops_delivery(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender = person()
+    first = person("contact_1", "Contact One")
+    second = person("contact_2", "Contact Two")
+    set_location(hass)
+    set_location(hass, "contact_1")
+    set_location(hass, "contact_2")
+    manager, _ = await setup(hass, [sender, first, second])
+    await manager.async_update_settings(
+        {
+            "enabled": True,
+            "contact_member_ids": [first.id, second.id],
+            "cancellation_seconds": 0,
+        },
+        [sender, first, second],
+    )
+    sends: list[str] = []
+
+    async def revoke_sender(_hass, recipient, **_kwargs):
+        sends.append(recipient.id)
+        sender.consent_given = False
+        return True, None
+
+    monkeypatch.setattr(safety_manager_module, "async_send_companion_notification", revoke_sender)
+    event = await manager.async_trigger(
+        "sos", sender.id, "", [sender, first, second], dict(DEFAULT_OPTIONS)
+    )
+    assert sends == [first.id]
+    assert event["notificationResult"] == "partial"
+
+
+async def test_unauthorized_device_cannot_acknowledge_event(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    sender = person()
+    contact = person("contact_1", "Contact One")
+    contact.device_id = "device_1"
+    outsider = person("outsider", "Outsider")
+    outsider.device_id = "device_outsider"
+    set_location(hass)
+    set_location(hass, "contact_1")
+    set_location(hass, "outsider")
+    manager, _ = await setup(hass, [sender, contact, outsider])
+    await manager.async_update_settings(
+        {
+            "enabled": True,
+            "contact_member_ids": [contact.id],
+            "cancellation_seconds": 0,
+        },
+        [sender, contact, outsider],
+    )
+    event = await manager.async_trigger(
+        "sos", sender.id, "", [sender, contact, outsider], dict(DEFAULT_OPTIONS)
+    )
+    action = f"{SAFETY_ACTION_PREFIX}{event['id']}"
+    assert await manager.async_notification_action(action, "device_outsider") is False
+    stored = manager.store.get_safety_event(event["id"])
+    assert stored is not None and stored.status == "active"
+
+
+async def test_expired_pending_event_is_dispatched_with_recovery_note(
+    hass: HomeAssistant, notifications: list[dict[str, Any]]
+) -> None:
+    sender = person()
+    contact = person("contact_1", "Contact One")
+    contact.device_id = "device_1"
+    set_location(hass)
+    set_location(hass, "contact_1")
+    manager, store = await setup(hass, [sender, contact])
+    await manager.async_update_settings(
+        {
+            "enabled": True,
+            "contact_member_ids": [contact.id],
+            "cancellation_seconds": 0,
+        },
+        [sender, contact],
+    )
+    from datetime import UTC, timedelta
+    from datetime import datetime as _dt
+
+    from custom_components.xlab_family_locator.safety import SafetyEvent
+
+    event = SafetyEvent.create(event_type="sos", member_id=sender.id)
+    event.status = "pending"
+    event.notification_result = "pending"
+    event.recipient_member_ids = [contact.id]
+    event.dispatch_at = (_dt.now(UTC) - timedelta(minutes=1)).isoformat()
+    store.add_safety_event(event)
+    await manager.async_recover_pending([sender, contact], dict(DEFAULT_OPTIONS))
+    stored = store.get_safety_event(event.id)
+    assert stored is not None
+    assert stored.status == "active"
+    assert "cancellation window had expired" in (stored.failure_reason or "")
+    assert notifications

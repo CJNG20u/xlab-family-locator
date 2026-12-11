@@ -257,9 +257,9 @@ These are release blockers, not suggestions.
 - Reject NaN/infinite values, invalid coordinates, radius, thresholds, cooldowns, grace periods and schedule formats server-side.
 - Alert history is bounded, local and never modifies Recorder.
 - Safety history is local, bounded and stores labels/ages/battery, not raw coordinates.
-- SOS has a server-side cancellation window, duplicate prevention and pending-event recovery. Acknowledgment actions require an authorized original recipient device for that event.
+- SOS has a server-side cancellation countdown, duplicate prevention, preserved remaining time and pending-event recovery. Acknowledgment actions require the authorized original recipient device and current contact authorization; replay/closed events are rejected.
 - Safety status distinguishes pending, cancelled, service-accepted, failed, acknowledged and resolved.
-- Routing is optional; estimated road routes must be visually distinct from recorded GPS. Validate provider geometry/measurements, bound caches, cap concurrency and reject credentialed URLs.
+- Routing is optional; estimated road routes must be visually distinct from recorded GPS. Resolve Valhalla units from the response, validate encoded geometry/measurements, bound caches, cap concurrency and reject credentialed URLs.
 
 ---
 
@@ -377,7 +377,8 @@ Every release candidate must pass:
 - Trip playback, deletion, CSV/GPX exports and duplicate-fix dwell protection.
 - Companion capability diagnostics and missing-sensor handling.
 - SOS pending/cancellation/restart recovery, duplicate prevention, recipient removal and replay-safe acknowledgments.
-- Valhalla shape decoding, invalid routing responses, bounded routing cache and diagnostics export.
+- Valhalla shape decoding and miles/kilometers fixtures, invalid routing responses, bounded routing cache and diagnostics export.
+- SOS pending countdown preservation, expired-event recovery notes and sender/recipient revocation during dispatch.
 - Arrival/departure hysteresis, drift, overlapping zones, stale/unavailable handling and restart baselining.
 - Scheduled weekday/timezone/midnight-window evaluation and once-per-occurrence behavior.
 - Battery threshold crossing/recovery/charging, notification cooldown and service failure history.
@@ -437,17 +438,24 @@ Do not claim physical Android/iOS testing unless it actually happened. Automated
 
 ---
 
-## 12. Version 0.5.x scope discipline
+## 12. Version 0.6.x scope discipline
 
 **Implemented:** installation, graphical config/options, sidebar panel, consent-based native `mobile_app` enrollment, mapping, live map, battery, activity, speed, structured Companion address labels with stale-address hiding, activity-only movement labels, freshness, focus/follow/fullscreen, sharing controls, basic settings, secure live updates, English/Spanish translations, explicit map-source consent, rate-limited Request Location Update, Recorder-based trip detection, trip statistics, historical recorded routes, playback, deletion and CSV/GPX exports, live active-trip interface, per-member trip-history permissions, trip retention and integration-owned trip record purge, optional active-trip native refresh, all-state Recorder history retrieval, sparse/partial route handling, privacy-safe tracking diagnostics, Companion capability diagnostics, evidence-weighted movement classification and route-confidence reporting, smart alerts, native Companion notifications, geofencing, custom saved places, alert history, trip distance aggregation, speed sanitization, safety SOS/check-ins, local safety history, optional OSRM/Valhalla routing, dashboard summaries and mobile map improvements.
 
 **Explicitly not implemented:** automatic crash detection, continuous GPS recording, Recorder purge, per-screen viewer permissions, OwnTracks, offline recovery, participant-user-linked safety authorization.
 
-Do not expand beyond v0.5.x in this release line. Do not simulate unfinished features.
+Do not expand beyond v0.6.x in this release line. Do not simulate unfinished features.
 
 ---
 
 ## 13. Roadmap
+
+### v0.6.0 — implemented
+- Public beta safety countdown/restart consistency.
+- Original-recipient acknowledgment revalidation.
+- Valhalla units/geometry fixes and routing SSRF/cache controls.
+- Compact Safety/Trips mobile polish and diagnostics export.
+- Participant-specific authorization remains administrator-only and documented.
 
 ### v0.5.1 — implemented
 - Compact mobile Safety Center and trip playback/export controls.

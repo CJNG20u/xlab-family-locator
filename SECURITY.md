@@ -6,6 +6,7 @@ xLab Family Locator handles sensitive family location data. Security reports are
 
 | Version | Supported |
 | :--- | :--- |
+| 0.6.x | ✅ Security fixes |
 | 0.5.x | ✅ Security fixes |
 | 0.3.x | ✅ Security fixes |
 | 0.2.x | ✅ Security fixes |
