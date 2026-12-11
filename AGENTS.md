@@ -284,6 +284,7 @@ These are release blockers, not suggestions.
 - Place circles, labels and icons must remain distinguishable from live member markers. Native zones and custom places must be visually distinct.
 - Provider attribution must remain readable on narrow screens; do not truncate or remove legal credits.
 - Route legends must not overlay MapLibre/provider attribution. Render the legend outside the map overlay while keeping all required credits visible.
+- Marker labels must be collision-managed in screen space: keep avatars anchored to real GPS coordinates, relocate place/member labels around overlapping avatars, connector-line displaced labels and offset co-located members. Labels must avoid map controls, trip markers and each other, stay inside the viewport and recompute on pan/zoom/resize/updates without rebuilding marker DOM.
 - Fit-family, follow-person, selected member/zone focus and stale indicators must work.
 - Clean up MapLibre, DOM markers, event handlers and ResizeObserver on disconnect.
 

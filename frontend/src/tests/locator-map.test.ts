@@ -372,3 +372,36 @@ describe('xlab-locator-map lifecycle', () => {
     expect(recorded.data.features).toHaveLength(2);
     element.remove();
   });
+
+  it('creates collision-managed labels and connectors for places and members', async () => {
+    const element = document.createElement('xlab-locator-map') as XlabLocatorMap;
+    element.settings = settings;
+    element.members = [member];
+    element.places = [
+      {
+        id: 'zone.home',
+        name: 'Home',
+        category: 'home',
+        address: '',
+        lat: 45.5,
+        lng: -122.6,
+        radiusMeters: 100,
+      },
+    ];
+    document.body.append(element);
+    await element.updateComplete;
+
+    const markerElements = mocks.markers.map((marker) => marker.element as HTMLElement);
+    const placeMarker = markerElements.find((node) =>
+      node.classList.contains('xlab-place-marker')
+    );
+    const memberMarker = markerElements.find((node) =>
+      node.classList.contains('xlab-member-marker')
+    );
+    expect(placeMarker?.querySelector('.xlab-place-label')).toBeTruthy();
+    expect(placeMarker?.querySelector('.xlab-connector')).toBeTruthy();
+    expect(memberMarker?.querySelector('.xlab-member-label')).toBeTruthy();
+    expect(memberMarker?.querySelector('.xlab-connector')).toBeTruthy();
+    expect(memberMarker?.querySelector('.xlab-cluster-tether')).toBeTruthy();
+    element.remove();
+  });

@@ -4,6 +4,27 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Screen-space collision management for map markers with reusable placement scoring.
+- Place and member labels automatically reposition above, below, left or right of overlapping avatars.
+- Subtle connector lines link displaced labels and visually offset avatars back to their true GPS anchor.
+- Shared-location family members receive deterministic radial offsets with tether lines while geographic anchors remain unchanged.
+- Marker labels avoid map controls, trip endpoints and playback markers.
+
+### Fixed
+
+- Place labels are no longer hidden underneath member avatars inside zones and saved places.
+- Labels remain inside the viewport near screen edges on narrow mobile widths.
+- Marker DOM is updated in place instead of being rebuilt on every location update, removing flicker.
+- Label positions recompute on pan, zoom, rotate, resize, idle and live location updates.
+
+### Tests
+
+- Collision layout tests cover overlapping member/place labels, four members sharing one coordinate, 320px viewport edge clamping and dynamic zoom changes.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

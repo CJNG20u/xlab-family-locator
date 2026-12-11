@@ -17,6 +17,12 @@ import {
   isOpenFreeMapSource,
   type GeoJsonFeatureCollection,
 } from '@/components/map/amoledMapStyle';
+import {
+  layoutLabels,
+  type CollisionLayout,
+  type CollisionRect,
+  type LabelPlacement,
+} from '@/utils/markerCollision';
 import type {
   Coordinate,
   FamilyMember,
@@ -62,6 +68,129 @@ function markerLabel(member: FamilyMember): string {
   return first;
 }
 
+interface PlaceMarkerEntry {
+  id: string;
+  marker: Marker;
+  lng: number;
+  lat: number;
+  container: HTMLElement;
+  label: HTMLElement;
+  connector: HTMLElement;
+  size: number;
+  selected: boolean;
+  labelText: string;
+}
+
+interface MemberMarkerEntry {
+  id: string;
+  marker: Marker;
+  lng: number;
+  lat: number;
+  container: HTMLElement;
+  avatar: HTMLElement;
+  label: HTMLElement;
+  connector: HTMLElement;
+  tether: HTMLElement;
+  arrow: HTMLElement;
+  size: number;
+  priority: number;
+  selected: boolean;
+  followed: boolean;
+  stale: boolean;
+  ringColor: string;
+  labelText: string;
+  heading: number | null;
+}
+
+function placeLabelStyle(selected: boolean): string {
+  return [
+    'position:absolute',
+    'display:flex',
+    'align-items:center',
+    'gap:5px',
+    'padding:3px 7px',
+    'border-radius:7px',
+    'font-size:11px',
+    'line-height:1.2',
+    'font-weight:600',
+    'white-space:nowrap',
+    'overflow:hidden',
+    'text-overflow:ellipsis',
+    'max-width:160px',
+    'pointer-events:auto',
+    'visibility:hidden',
+    'opacity:0',
+    'transition:opacity 100ms ease',
+    'z-index:2',
+    selected
+      ? 'background:rgba(6,182,212,0.25);border:1px solid rgba(34,211,238,0.75);color:#A5F3FC;'
+      : 'background:rgba(11,14,18,0.92);border:1px solid rgba(255,255,255,0.16);color:#E2E8F0;',
+    'box-shadow:0 3px 12px rgba(0,0,0,0.72)',
+  ].join(';');
+}
+
+function ringColorFor(member: FamilyMember): string {
+  if (!member.sharingEnabled) return '#64748B';
+  if (member.signalQuality === 'stale' || member.signalQuality === 'unknown') return '#F59E0B';
+  if (member.movementState === 'driving') return '#06B6D4';
+  return '#10B981';
+}
+
+function memberAvatarStyle(member: FamilyMember, highlight: boolean): string {
+  const ringColor = ringColorFor(member);
+  const stale = member.signalQuality === 'stale' || member.signalQuality === 'unknown';
+  return [
+    'position:absolute',
+    'inset:0',
+    'border-radius:9999px',
+    'padding:2px',
+    `background:${ringColor}`,
+    `opacity:${stale ? '0.78' : '1'}`,
+    `box-shadow:${
+      highlight
+        ? `0 0 0 4px rgba(6,182,212,0.22), 0 0 22px ${ringColor}`
+        : '0 0 14px rgba(0,0,0,0.85)'
+    }`,
+    'transition:transform 140ms ease, box-shadow 160ms ease',
+    'z-index:3',
+  ].join(';');
+}
+
+function memberLabelStyle(member: FamilyMember): string {
+  const stale = member.signalQuality === 'stale' || member.signalQuality === 'unknown';
+  return [
+    'position:absolute',
+    'padding:2px 7px',
+    'border-radius:6px',
+    'background:rgba(0,0,0,0.88)',
+    `border:1px solid ${stale ? 'rgba(245,158,11,0.45)' : 'rgba(255,255,255,0.16)'}`,
+    'color:#F8FAFC',
+    'font-size:11px',
+    'line-height:1.2',
+    'font-weight:600',
+    'white-space:nowrap',
+    'max-width:140px',
+    'overflow:hidden',
+    'text-overflow:ellipsis',
+    'pointer-events:auto',
+    'visibility:hidden',
+    'opacity:0',
+    'transition:opacity 100ms ease',
+    'z-index:4',
+  ].join(';');
+}
+
+function measureLabel(element: HTMLElement): number {
+  const width = element.offsetWidth;
+  if (width > 0) return width;
+  return Math.min(160, Math.max(44, element.textContent.length * 6.4 + 18));
+}
+
+function measureLabelHeight(element: HTMLElement): number {
+  const height = element.offsetHeight;
+  return height > 0 ? height : 20;
+}
+
 @customElement('xlab-locator-map')
 export class XlabLocatorMap extends LitElement {
   @property({ attribute: false }) public members: FamilyMember[] = [];
@@ -89,6 +218,9 @@ export class XlabLocatorMap extends LitElement {
   private mapContainer: HTMLDivElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private markers: Marker[] = [];
+  private placeMarkerEntries = new Map<string, PlaceMarkerEntry>();
+  private memberMarkerEntries = new Map<string, MemberMarkerEntry>();
+  private collisionFrame: number | null = null;
   private pickMarker: Marker | null = null;
   private playbackMarker: Marker | null = null;
   private styleLoaded = false;
@@ -336,6 +468,13 @@ export class XlabLocatorMap extends LitElement {
       this.onPickLocation(lng, lat);
     });
 
+    const relayout = () => this.scheduleCollisionLayout();
+    this.map.on('move', relayout);
+    this.map.on('zoom', relayout);
+    this.map.on('rotate', relayout);
+    this.map.on('resize', relayout);
+    this.map.on('idle', relayout);
+
     this.map.on('error', () => {
       if (this.settings?.mapSource && this.settings.mapSource !== 'amoled') {
         this.tileErrorCount += 1;
@@ -348,6 +487,7 @@ export class XlabLocatorMap extends LitElement {
 
     this.resizeObserver = new ResizeObserver(() => {
       this.map?.resize();
+      this.scheduleCollisionLayout();
     });
     this.resizeObserver.observe(container);
 
@@ -368,7 +508,13 @@ export class XlabLocatorMap extends LitElement {
   }
 
   private clearMarkers(): void {
+    if (this.collisionFrame !== null) {
+      window.cancelAnimationFrame(this.collisionFrame);
+      this.collisionFrame = null;
+    }
     for (const marker of this.markers) marker.remove();
+    this.placeMarkerEntries.clear();
+    this.memberMarkerEntries.clear();
     this.pickMarker?.remove();
     this.pickMarker = null;
     this.playbackMarker?.remove();
@@ -379,148 +525,606 @@ export class XlabLocatorMap extends LitElement {
   private syncMarkers(): void {
     const map = this.map;
     if (!map) return;
-    this.clearMarkers();
 
+    const placeIds = new Set<string>();
     for (const place of this.places) {
-      const selected = place.id === this.selectedPlaceId;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.setAttribute('aria-label', `Focus ${place.name}`);
-      button.textContent = `${placeGlyph(place)} ${place.name}`;
-      button.style.cssText = [
-        'display:flex',
-        'align-items:center',
-        'gap:6px',
-        'padding:4px 8px',
-        'border-radius:8px',
-        'font-size:11px',
-        'font-weight:500',
-        'white-space:nowrap',
-        'overflow:hidden',
-        'text-overflow:ellipsis',
-        'max-width:150px',
-        'cursor:pointer',
-        selected
-          ? 'background:rgba(6,182,212,0.22);border:1px solid rgba(34,211,238,0.7);color:#67E8F9;'
-          : 'background:rgba(11,14,18,0.88);border:1px solid rgba(255,255,255,0.14);color:#CBD5E1;',
-        'box-shadow:0 4px 14px rgba(0,0,0,0.6)',
-      ].join(';');
-      button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        this.onSelectPlace?.(place.id);
-      });
-      const marker = new Marker({ element: button, anchor: 'center' })
-        .setLngLat([place.lng, place.lat])
-        .addTo(map);
-      this.markers.push(marker);
+      placeIds.add(place.id);
+      const isSelected = place.id === this.selectedPlaceId;
+      let entry = this.placeMarkerEntries.get(place.id);
+      if (entry && entry.selected !== isSelected) {
+        this.removeMarkerEntry(entry.marker);
+        this.placeMarkerEntries.delete(place.id);
+        entry = undefined;
+      }
+      if (!entry) {
+        entry = this.createPlaceMarker(place);
+        this.placeMarkerEntries.set(place.id, entry);
+      }
+      this.updatePlaceMarker(entry, place);
+    }
+    for (const [id, entry] of [...this.placeMarkerEntries]) {
+      if (placeIds.has(id)) continue;
+      this.removeMarkerEntry(entry.marker);
+      this.placeMarkerEntries.delete(id);
     }
 
+    const memberIds = new Set<string>();
     for (const member of this.members) {
       if (!member.sharingEnabled || !member.location) continue;
+      memberIds.add(member.id);
       const selected = member.id === this.selectedMemberId;
       const followed = member.id === this.followMemberId;
-      const stale = member.signalQuality === 'stale' || member.signalQuality === 'unknown';
-
-      const wrapper = document.createElement('button');
-      wrapper.type = 'button';
-      wrapper.setAttribute('aria-label', `Select ${member.name}`);
-      wrapper.style.cssText =
-        'display:flex;flex-direction:column;align-items:center;cursor:pointer;background:transparent;border:0;padding:0;';
-      wrapper.addEventListener('click', (event) => {
-        event.stopPropagation();
-        this.onSelectMember?.(member.id);
-      });
-
-      const ringColor = !member.sharingEnabled
-        ? '#64748B'
-        : member.movementState === 'driving'
-          ? '#06B6D4'
-          : stale
-            ? '#F59E0B'
-            : '#10B981';
-
-      const outer = document.createElement('div');
-      const size = selected || followed ? 48 : 42;
-      outer.style.cssText = [
-        'position:relative',
-        `width:${size}px`,
-        `height:${size}px`,
-        'border-radius:9999px',
-        'padding:2px',
-        `background:${ringColor}`,
-        `opacity:${stale ? '0.78' : '1'}`,
-        `box-shadow:${
-          selected || followed
-            ? `0 0 0 4px rgba(6,182,212,0.22), 0 0 22px ${ringColor}`
-            : '0 0 14px rgba(0,0,0,0.85)'
-        }`,
-        'transition:transform 160ms ease, box-shadow 160ms ease',
-      ].join(';');
-
-      if (isSafeAvatar(member.avatarUrl)) {
-        const image = document.createElement('img');
-        image.src = member.avatarUrl;
-        image.alt = member.name;
-        image.referrerPolicy = 'no-referrer';
-        image.style.cssText =
-          'width:100%;height:100%;border-radius:9999px;object-fit:cover;border:2px solid #000;';
-        outer.appendChild(image);
-      } else {
-        const initials = document.createElement('div');
-        initials.textContent = member.initials;
-        initials.style.cssText =
-          'width:100%;height:100%;border-radius:9999px;background:#12161c;color:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:2px solid #000;';
-        outer.appendChild(initials);
+      let entry = this.memberMarkerEntries.get(member.id);
+      if (entry && (entry.selected !== selected || entry.followed !== followed)) {
+        this.removeMarkerEntry(entry.marker);
+        this.memberMarkerEntries.delete(member.id);
+        entry = undefined;
       }
-
-      const label = document.createElement('div');
-      label.textContent = markerLabel(member);
-      label.style.cssText = [
-        'margin-top:4px',
-        'padding:2px 7px',
-        'border-radius:6px',
-        'background:rgba(0,0,0,0.84)',
-        `border:1px solid ${stale ? 'rgba(245,158,11,0.45)' : 'rgba(255,255,255,0.14)'}`,
-        'color:#F8FAFC',
-        'font-size:11px',
-        'font-weight:600',
-        'white-space:nowrap',
-        'max-width:140px',
-        'overflow:hidden',
-        'text-overflow:ellipsis',
-      ].join(';');
-
-      const heading = member.location.heading;
-      if (heading !== null && heading !== undefined) {
-        const arrow = document.createElement('div');
-        arrow.textContent = '▲';
-        arrow.style.cssText = [
-          'position:absolute',
-          'right:-7px',
-          'top:-7px',
-          'width:18px',
-          'height:18px',
-          'display:flex',
-          'align-items:center',
-          'justify-content:center',
-          'border-radius:9999px',
-          'background:#06B6D4',
-          'color:#020305',
-          'font-size:10px',
-          'line-height:1',
-          `transform:rotate(${heading}deg)`,
-          'box-shadow:0 0 0 2px rgba(2,3,5,0.9)',
-          'pointer-events:none',
-        ].join(';');
-        outer.appendChild(arrow);
+      if (!entry) {
+        entry = this.createMemberMarker(member);
+        this.memberMarkerEntries.set(member.id, entry);
       }
-      wrapper.appendChild(outer);
-      wrapper.appendChild(label);
-      const marker = new Marker({ element: wrapper, anchor: 'center' })
-        .setLngLat([member.location.lng, member.location.lat])
-        .addTo(map);
-      this.markers.push(marker);
+      this.updateMemberMarker(entry, member);
     }
+    for (const [id, entry] of [...this.memberMarkerEntries]) {
+      if (memberIds.has(id)) continue;
+      this.removeMarkerEntry(entry.marker);
+      this.memberMarkerEntries.delete(id);
+    }
+
+    this.scheduleCollisionLayout();
+  }
+
+  private removeMarkerEntry(marker: Marker): void {
+    const index = this.markers.indexOf(marker);
+    if (index >= 0) this.markers.splice(index, 1);
+    marker.remove();
+  }
+
+  private createPlaceMarker(place: SavedPlace): PlaceMarkerEntry {
+    const selected = place.id === this.selectedPlaceId;
+    const container = document.createElement('button');
+    container.type = 'button';
+    container.className = 'xlab-place-marker';
+    container.setAttribute('aria-label', `Focus ${place.name}`);
+    container.style.cssText = [
+      'position:relative',
+      'width:14px',
+      'height:14px',
+      'padding:0',
+      'border:0',
+      'background:transparent',
+      'cursor:pointer',
+      'overflow:visible',
+      'z-index:4',
+    ].join(';');
+
+    const connector = document.createElement('span');
+    connector.className = 'xlab-connector';
+    connector.style.cssText = [
+      'position:absolute',
+      'left:7px',
+      'top:7px',
+      'height:1px',
+      'background:rgba(34,211,238,0.42)',
+      'transform-origin:0 0',
+      'pointer-events:none',
+      'visibility:hidden',
+      'z-index:0',
+    ].join(';');
+
+    const label = document.createElement('span');
+    label.className = 'xlab-place-label';
+    label.style.cssText = placeLabelStyle(selected);
+
+    const dot = document.createElement('span');
+    dot.textContent = placeGlyph(place);
+    dot.style.cssText = [
+      'position:absolute',
+      'left:0',
+      'top:0',
+      'width:14px',
+      'height:14px',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'border-radius:9999px',
+      'background:rgba(11,14,18,0.95)',
+      `border:1px solid ${selected ? 'rgba(34,211,238,0.85)' : 'rgba(255,255,255,0.28)'}`,
+      `color:${selected ? '#67E8F9' : '#CBD5E1'}`,
+      'font-size:8px',
+      'line-height:1',
+      'z-index:3',
+    ].join(';');
+
+    container.append(connector, label, dot);
+    container.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.onSelectPlace?.(place.id);
+    });
+    const marker = new Marker({ element: container, anchor: 'center' })
+      .setLngLat([place.lng, place.lat])
+      .addTo(this.map!);
+    this.markers.push(marker);
+    return {
+      id: place.id,
+      marker,
+      lng: place.lng,
+      lat: place.lat,
+      container,
+      label,
+      connector,
+      size: 14,
+      selected,
+      labelText: '',
+    };
+  }
+
+  private updatePlaceMarker(entry: PlaceMarkerEntry, place: SavedPlace): void {
+    const labelText = `${placeGlyph(place)} ${place.name}`;
+    entry.container.setAttribute('aria-label', `Focus ${place.name}`);
+    if (entry.lng !== place.lng || entry.lat !== place.lat) {
+      entry.lng = place.lng;
+      entry.lat = place.lat;
+      entry.marker.setLngLat([place.lng, place.lat]);
+    }
+    if (entry.labelText !== labelText) {
+      entry.labelText = labelText;
+      entry.label.textContent = labelText;
+      entry.label.style.cssText = placeLabelStyle(entry.selected);
+    }
+  }
+
+  private createMemberMarker(member: FamilyMember): MemberMarkerEntry {
+    const location = member.location!;
+    const selected = member.id === this.selectedMemberId;
+    const followed = member.id === this.followMemberId;
+    const size = selected || followed ? 48 : 42;
+
+    const container = document.createElement('button');
+    container.type = 'button';
+    container.className = 'xlab-member-marker';
+    container.setAttribute('aria-label', `Select ${member.name}`);
+    container.style.cssText = [
+      'position:relative',
+      `width:${size}px`,
+      `height:${size}px`,
+      'padding:0',
+      'border:0',
+      'background:transparent',
+      'cursor:pointer',
+      'overflow:visible',
+      `z-index:${selected || followed ? 12 : 10}`,
+    ].join(';');
+    container.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.onSelectMember?.(member.id);
+    });
+
+    const connector = document.createElement('span');
+    connector.className = 'xlab-connector';
+    connector.style.cssText = [
+      'position:absolute',
+      `left:${size / 2}px`,
+      `top:${size / 2}px`,
+      'height:1px',
+      'background:rgba(34,211,238,0.5)',
+      'transform-origin:0 0',
+      'pointer-events:none',
+      'visibility:hidden',
+      'z-index:1',
+    ].join(';');
+
+    const tether = document.createElement('span');
+    tether.className = 'xlab-cluster-tether';
+    tether.style.cssText = [
+      'position:absolute',
+      `left:${size / 2}px`,
+      `top:${size / 2}px`,
+      'height:1px',
+      'background:rgba(34,211,238,0.55)',
+      'transform-origin:0 0',
+      'pointer-events:none',
+      'visibility:hidden',
+      'z-index:0',
+    ].join(';');
+
+    const avatar = document.createElement('div');
+    avatar.style.cssText = memberAvatarStyle(member, selected || followed);
+
+    if (isSafeAvatar(member.avatarUrl)) {
+      const image = document.createElement('img');
+      image.src = member.avatarUrl;
+      image.alt = member.name;
+      image.referrerPolicy = 'no-referrer';
+      image.style.cssText =
+        'width:100%;height:100%;border-radius:9999px;object-fit:cover;border:2px solid #000;';
+      avatar.appendChild(image);
+    } else {
+      const initials = document.createElement('div');
+      initials.textContent = member.initials;
+      initials.style.cssText =
+        'width:100%;height:100%;border-radius:9999px;background:#12161c;color:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:2px solid #000;';
+      avatar.appendChild(initials);
+    }
+
+    const arrow = document.createElement('div');
+    arrow.textContent = '▲';
+    arrow.style.cssText = [
+      'position:absolute',
+      'right:-7px',
+      'top:-7px',
+      'width:18px',
+      'height:18px',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'border-radius:9999px',
+      'background:#06B6D4',
+      'color:#020305',
+      'font-size:10px',
+      'line-height:1',
+      `transform:rotate(${location.heading ?? 0}deg)`,
+      'box-shadow:0 0 0 2px rgba(2,3,5,0.9)',
+      'pointer-events:none',
+      `visibility:${location.heading === null || location.heading === undefined ? 'hidden' : 'visible'}`,
+    ].join(';');
+    avatar.appendChild(arrow);
+
+    const label = document.createElement('span');
+    label.className = 'xlab-member-label';
+    label.textContent = markerLabel(member);
+    label.style.cssText = memberLabelStyle(member);
+
+    container.append(connector, tether, avatar, label);
+    const marker = new Marker({ element: container, anchor: 'center' })
+      .setLngLat([location.lng, location.lat])
+      .addTo(this.map!);
+    this.markers.push(marker);
+    return {
+      id: member.id,
+      marker,
+      lng: location.lng,
+      lat: location.lat,
+      container,
+      avatar,
+      label,
+      connector,
+      tether,
+      arrow,
+      size,
+      priority: selected || followed ? 120 : 100,
+      selected,
+      followed,
+      stale: member.signalQuality === 'stale' || member.signalQuality === 'unknown',
+      ringColor: ringColorFor(member),
+      labelText: markerLabel(member),
+      heading: location.heading ?? null,
+    };
+  }
+
+  private updateMemberMarker(entry: MemberMarkerEntry, member: FamilyMember): void {
+    const location = member.location!;
+    entry.container.setAttribute('aria-label', `Select ${member.name}`);
+    if (entry.lng !== location.lng || entry.lat !== location.lat) {
+      entry.lng = location.lng;
+      entry.lat = location.lat;
+      entry.marker.setLngLat([location.lng, location.lat]);
+    }
+    const stale = member.signalQuality === 'stale' || member.signalQuality === 'unknown';
+    if (entry.stale !== stale) {
+      entry.stale = stale;
+      entry.avatar.style.cssText = memberAvatarStyle(member, entry.selected || entry.followed);
+      entry.label.style.cssText = memberLabelStyle(member);
+      entry.ringColor = ringColorFor(member);
+    } else {
+      const ringColor = ringColorFor(member);
+      if (entry.ringColor !== ringColor) {
+        entry.ringColor = ringColor;
+        entry.avatar.style.background = ringColor;
+        entry.avatar.style.boxShadow =
+          entry.selected || entry.followed
+            ? `0 0 0 4px rgba(6,182,212,0.22), 0 0 22px ${ringColor}`
+            : '0 0 14px rgba(0,0,0,0.85)';
+      }
+    }
+    const labelText = markerLabel(member);
+    if (entry.labelText !== labelText) {
+      entry.labelText = labelText;
+      entry.label.textContent = labelText;
+    }
+    const heading = location.heading ?? null;
+    if (entry.heading !== heading) {
+      entry.heading = heading;
+      entry.arrow.style.transform = `rotate(${heading ?? 0}deg)`;
+      entry.arrow.style.visibility = heading === null ? 'hidden' : 'visible';
+    }
+  }
+
+  private scheduleCollisionLayout(): void {
+    if (this.collisionFrame !== null) {
+      window.cancelAnimationFrame(this.collisionFrame);
+    }
+    this.collisionFrame = window.requestAnimationFrame(() => {
+      this.collisionFrame = null;
+      this.layoutMarkerLabels();
+    });
+  }
+
+  private layoutMarkerLabels(): void {
+    const map = this.map;
+    const container = this.mapContainer;
+    if (!map || !container) return;
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (width <= 0 || height <= 0) return;
+    const mapRect = container.getBoundingClientRect();
+
+    const placePoints = new Map<string, { x: number; y: number }>();
+    for (const entry of this.placeMarkerEntries.values()) {
+      const point = map.project([entry.lng, entry.lat]);
+      placePoints.set(entry.id, { x: point.x, y: point.y });
+    }
+
+    const memberPoints = new Map<string, { x: number; y: number }>();
+    for (const entry of this.memberMarkerEntries.values()) {
+      const point = map.project([entry.lng, entry.lat]);
+      memberPoints.set(entry.id, { x: point.x, y: point.y });
+    }
+
+    const memberOffsets = this.clusterMemberOffsets(memberPoints);
+    const memberEntries = [...this.memberMarkerEntries.values()];
+
+    for (const entry of memberEntries) {
+      const offset = memberOffsets.get(entry.id) ?? { dx: 0, dy: 0 };
+      entry.avatar.style.transform = `translate(${offset.dx}px, ${offset.dy}px)`;
+      this.drawTether(
+        entry.tether,
+        entry.size / 2,
+        entry.size / 2,
+        offset.dx,
+        offset.dy
+      );
+    }
+
+    const obstacles: CollisionRect[] = [];
+    for (const entry of memberEntries) {
+      const base = memberPoints.get(entry.id);
+      if (!base) continue;
+      const offset = memberOffsets.get(entry.id) ?? { dx: 0, dy: 0 };
+      obstacles.push({
+        left: base.x + offset.dx - entry.size / 2,
+        top: base.y + offset.dy - entry.size / 2,
+        width: entry.size,
+        height: entry.size,
+      });
+    }
+
+    for (const control of container.querySelectorAll('.maplibregl-ctrl')) {
+      const rect = control.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      obstacles.push({
+        left: rect.left - mapRect.left,
+        top: rect.top - mapRect.top,
+        width: rect.width,
+        height: rect.height,
+      });
+    }
+
+    for (const trip of this.trips) {
+      const endpoints = [trip.routePoints[0], trip.routePoints[trip.routePoints.length - 1]];
+      for (const coordinate of endpoints) {
+        if (!coordinate) continue;
+        const point = map.project(coordinate);
+        obstacles.push({ left: point.x - 7, top: point.y - 7, width: 14, height: 14 });
+      }
+    }
+    if (this.playbackPosition) {
+      const point = map.project(this.playbackPosition);
+      obstacles.push({ left: point.x - 9, top: point.y - 9, width: 18, height: 18 });
+    }
+
+    const labels = [
+      ...memberEntries.flatMap((entry) => {
+        const base = memberPoints.get(entry.id);
+        if (!base) return [];
+        const offset = memberOffsets.get(entry.id) ?? { dx: 0, dy: 0 };
+        return [
+          {
+            id: `member:${entry.id}`,
+            anchor: { x: base.x + offset.dx, y: base.y + offset.dy },
+            width: measureLabel(entry.label),
+            height: measureLabelHeight(entry.label),
+            priority: entry.priority,
+            gap: entry.size / 2 + 12,
+            placements: [
+              'bottom',
+              'top',
+              'right',
+              'left',
+              'bottom-right',
+              'bottom-left',
+              'top-right',
+              'top-left',
+            ] as LabelPlacement[],
+            connector: true,
+          },
+        ];
+      }),
+      ...[...this.placeMarkerEntries.values()].flatMap((entry) => {
+        const anchor = placePoints.get(entry.id);
+        if (!anchor) return [];
+        return [
+          {
+            id: `place:${entry.id}`,
+            anchor,
+            width: measureLabel(entry.label),
+            height: measureLabelHeight(entry.label),
+            priority: 60,
+            gap: 34,
+            connector: true,
+          },
+        ];
+      }),
+    ];
+
+    const layouts = new Map(
+      layoutLabels(labels, {
+        viewportWidth: width,
+        viewportHeight: height,
+        padding: 10,
+        obstacles,
+        labelGap: 12,
+      }).map((layout) => [layout.id, layout])
+    );
+
+    for (const entry of this.placeMarkerEntries.values()) {
+      const anchor = placePoints.get(entry.id);
+      if (!anchor) continue;
+      const layout = layouts.get(`place:${entry.id}`);
+      if (!layout) {
+        entry.label.style.visibility = 'hidden';
+        entry.connector.style.visibility = 'hidden';
+        continue;
+      }
+      const originX = anchor.x - entry.size / 2;
+      const originY = anchor.y - entry.size / 2;
+      this.positionLabel(entry.label, layout, originX, originY);
+      this.drawConnector(
+        entry.connector,
+        entry.size / 2,
+        entry.size / 2,
+        layout,
+        originX,
+        originY
+      );
+    }
+
+    for (const entry of this.memberMarkerEntries.values()) {
+      const base = memberPoints.get(entry.id);
+      if (!base) continue;
+      const offset = memberOffsets.get(entry.id) ?? { dx: 0, dy: 0 };
+      const layout = layouts.get(`member:${entry.id}`);
+      if (!layout) {
+        entry.label.style.visibility = 'hidden';
+        entry.connector.style.visibility = 'hidden';
+        continue;
+      }
+      const originX = base.x - entry.size / 2;
+      const originY = base.y - entry.size / 2;
+      this.positionLabel(entry.label, layout, originX, originY);
+      this.drawConnector(
+        entry.connector,
+        entry.size / 2 + offset.dx,
+        entry.size / 2 + offset.dy,
+        layout,
+        originX,
+        originY
+      );
+    }
+  }
+
+  private clusterMemberOffsets(
+    points: Map<string, { x: number; y: number }>
+  ): Map<string, { dx: number; dy: number }> {
+    const entries = [...points.entries()];
+    const groups: Array<Array<[string, { x: number; y: number }]>> = [];
+    for (const entry of entries) {
+      let group = groups.find((candidate) =>
+        candidate.some(
+          ([, point]) => Math.hypot(point.x - entry[1].x, point.y - entry[1].y) <= 42
+        )
+      );
+      if (!group) {
+        group = [];
+        groups.push(group);
+      }
+      group.push(entry);
+    }
+    const offsets = new Map<string, { dx: number; dy: number }>();
+    for (const group of groups) {
+      if (group.length === 1) {
+        offsets.set(group[0]?.[0] ?? '', { dx: 0, dy: 0 });
+        continue;
+      }
+      const avatarRadius = Math.max(
+        ...group.map(([id]) => (this.memberMarkerEntries.get(id)?.size ?? 44) / 2)
+      );
+      const radius = Math.min(
+        42,
+        avatarRadius + 7 + Math.max(0, group.length - 2) * 2
+      );
+      group.forEach(([id], index) => {
+        const angle = -Math.PI / 2 + (index * Math.PI * 2) / group.length;
+        offsets.set(id, {
+          dx: Math.round(Math.cos(angle) * radius),
+          dy: Math.round(Math.sin(angle) * radius),
+        });
+      });
+    }
+    return offsets;
+  }
+
+  private positionLabel(
+    label: HTMLElement,
+    layout: CollisionLayout,
+    originX: number,
+    originY: number
+  ): void {
+    label.style.left = `${layout.left - originX}px`;
+    label.style.top = `${layout.top - originY}px`;
+    label.style.visibility = 'visible';
+    label.style.opacity = '1';
+  }
+
+  private drawConnector(
+    element: HTMLElement,
+    startX: number,
+    startY: number,
+    layout: CollisionLayout,
+    originX: number,
+    originY: number
+  ): void {
+    if (!layout.connector) {
+      element.style.visibility = 'hidden';
+      return;
+    }
+    const endX = layout.connector.end.x - originX;
+    const endY = layout.connector.end.y - originY;
+    this.drawLine(element, startX, startY, endX - startX, endY - startY);
+  }
+
+  private drawTether(
+    element: HTMLElement,
+    startX: number,
+    startY: number,
+    dx: number,
+    dy: number
+  ): void {
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) {
+      element.style.visibility = 'hidden';
+      return;
+    }
+    this.drawLine(element, startX, startY, dx, dy);
+  }
+
+  private drawLine(
+    element: HTMLElement,
+    startX: number,
+    startY: number,
+    dx: number,
+    dy: number
+  ): void {
+    const length = Math.hypot(dx, dy);
+    if (length < 2) {
+      element.style.visibility = 'hidden';
+      return;
+    }
+    element.style.width = `${length}px`;
+    element.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    element.style.left = `${startX}px`;
+    element.style.top = `${startY}px`;
+    element.style.visibility = 'visible';
   }
 
   private accuracyGeoJson(): GeoJsonFeatureCollection {
