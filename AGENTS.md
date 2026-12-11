@@ -451,6 +451,10 @@ Do not expand beyond v0.6.x in this release line. Do not simulate unfinished fea
 
 ## 13. Roadmap
 
+### v0.6.1 — implemented
+- Intelligent map marker collision avoidance, label relocation and connector lines.
+- Co-located member visual offsets with unchanged geographic anchors.
+
 ### v0.6.0 — implemented
 - Public beta safety countdown/restart consistency.
 - Original-recipient acknowledgment revalidation.
@@ -509,7 +513,7 @@ Do not expand beyond v0.6.x in this release line. Do not simulate unfinished fea
 - Per-member trip-history permissions.
 - Integration-owned trip retention and purge.
 
-### v0.6.0
+### v0.6.x
 - Optional OwnTracks integration where explicitly enabled.
 - Offline location recovery where platform support exists.
 - Advanced participant-user-linked authorization and personal history deletion.

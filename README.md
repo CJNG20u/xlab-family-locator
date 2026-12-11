@@ -4,7 +4,7 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.6.0 Public Beta.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
+> **Project status: v0.6.1 Public Beta.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 <p align="center">
   <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
@@ -16,7 +16,7 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 
 ---
 
-## What works in v0.6.0
+## What works in v0.6.1
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -377,7 +377,7 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
 - The route legend is rendered outside the map overlay in the trip panel, so it cannot overlap OpenFreeMap/provider attribution on mobile screens.
-- Zones are read from real `zone.*` entities and are read-only in v0.6.0.
+- Zones are read from real `zone.*` entities and are read-only in v0.6.1.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -467,14 +467,15 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.5.0** | Safety Center, manual SOS/check-ins, trip playback and exports, optional OSRM/Valhalla routing, Companion diagnostics, trip alerts, map direction/fullscreen and dashboard summaries |
 | **0.5.1** | Compact Safety and Trips mobile UI, server-side SOS cancellation/duplicate protection, stronger safety recipient authorization, routing geometry/cache validation, diagnostics export and data-quality polish |
 | **0.6.0** | Public beta hardening: SOS countdown/restart consistency, recipient revalidation, Valhalla units/geometry fixes, routing SSRF/cache controls, compact Safety/Trips controls and diagnostics export |
+| **0.6.1** | Intelligent map marker collision avoidance: rank-based label placement, connector lines to true GPS anchors, co-located member offsets, edge clamping and in-place marker updates |
 | 0.4.0 | Superseded by the v0.5.0 Family Intelligence & Safety update |
-| 0.6.0 | Optional OwnTracks integration, offline recovery where supported, further analytics/performance work |
+| 0.6.x | Optional OwnTracks integration, offline recovery where supported, further analytics/performance work |
 | 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
 | 1.0.0 | Stable release, complete docs, HACS default catalog submission |
 
 ---
 
-## Known limitations (v0.6.0)
+## Known limitations (v0.6.1)
 
 - No SOS, crash detection or emergency contacts yet; those remain reserved for v0.4.0.
 - Notification “sent” means Home Assistant accepted the service call. It does not prove lock-screen display or device delivery.
