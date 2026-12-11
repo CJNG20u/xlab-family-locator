@@ -31,7 +31,7 @@ Please include:
 - Whether the issue requires admin access, a specific HA user role, or a particular configuration.
 - Any suggested mitigation.
 
-Do not include real family locations, phone numbers, access tokens or screenshots containing personal data. Use synthetic data.
+Do not include real family locations, phone numbers, access tokens or screenshots containing personal data. Use synthetic data. Never submit private design references or third-party screenshots; they are not project assets and must not be published.
 
 Reports are acknowledged on a best-effort basis. The maintainer will coordinate disclosure and credit reporters who wish to be named.
 

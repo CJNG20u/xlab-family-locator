@@ -68,11 +68,10 @@ frontend/src/              Lit + TypeScript source
   tests/                   Vitest tests
 tests/                     pytest + HA test harness
 scripts/                   Build/release verification helpers
-docs/                      Handoff spec + prototype screenshots
+docs/                      Handoff spec + development documentation
 .github/workflows/         CI: hassfest, HACS, Python, frontend, release
 ```
 
-The original AI Studio React prototype is preserved in Git history under the tag `ai-studio-prototype`. Do not resurrect it into the production build.
 
 ---
 
@@ -181,7 +180,7 @@ These are release blockers, not suggestions.
 13. **Never claim end-to-end encryption.** The UI says “Local HA”, not E2EE.
 14. **Pausing sharing is integration-level only.** The UI and docs must state that it does not disable Companion app collection.
 15. **No fabricated safety data.** No simulated SOS, crash detection, notifications, trips or emergency services.
-16. **No external routing/geocoding without explicit opt-in.** v0.3.x performs neither.
+16. **No external routing or reverse geocoding without explicit opt-in.** v0.6.x routing is disabled by default, requires administrator consent and a configured provider, and never reverse-geocodes addresses.
 17. **External map tiles are opt-in and documented.** Default is no basemap requests.
 18. **No telemetry, analytics, ads or phone-home behaviour.**
 19. **Keep dependencies minimal.** Remove unused packages (React, Google GenAI, Express, dotenv, etc.).
@@ -195,6 +194,7 @@ These are release blockers, not suggestions.
 27. **Safety notification actions require a valid event and an authorized contact device.** Reject replay and closed events.
 28. **External routing requires explicit administrator consent.** Never send coordinates silently. Reject credentialed URLs, rate-limit, cache and time out.
 29. **Never claim crash detection** unless validated native sensor support and testing exist. Keep it visibly unsupported.
+30. **Never publish private design references, third-party screenshots or personal information.** Reference images supplied privately during development are not project assets, have no publication licence and must never be committed, linked, packaged or attributed as xLab screenshots. Only original xLab assets, or screenshots explicitly approved by the maintainer with personal information redacted, may be published. Automated release validation must reject known reference images and their hashes. If unauthorized material is found in history, stop and obtain maintainer approval before deleting releases, moving tags or rewriting history.
 
 ---
 
@@ -266,7 +266,7 @@ These are release blockers, not suggestions.
 ## 6. Map rules
 
 - Preserve the AMOLED black visual language, cyan/emerald accents, marker style, animations and navigation.
-- Do **not** re-add the prototype’s fictional road/water/park geometry. The production map must not display invented geography.
+- Do **not** re-add fictional road/water/park geometry. The production map must not display invented geography.
 - The default AMOLED source is a black canvas with real markers, real HA zones and real accuracy circles.
 - Optional map sources:
   - OpenFreeMap Dark vector style: https://tiles.openfreemap.org/styles/dark
@@ -450,6 +450,11 @@ Do not expand beyond v0.6.x in this release line. Do not simulate unfinished fea
 ---
 
 ## 13. Roadmap
+
+### v0.6.2 — implemented
+- Unauthorized reference images removed from current documentation.
+- Text-only README and historical publication audit.
+- Automated release guard against known reference-image hashes.
 
 ### v0.6.1 — implemented
 - Intelligent map marker collision avoidance, label relocation and connector lines.

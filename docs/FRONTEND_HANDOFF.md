@@ -1,4 +1,4 @@
-> **Historical specification.** This handoff document describes the AI Studio prototype and the planned Lit conversion. The production implementation now lives in `frontend/src/` and the compiled panel in `custom_components/xlab_family_locator/frontend/`. Prototype paths referenced below are preserved only in Git history under the `ai-studio-prototype` tag.
+> **Historical specification.** This document records the original frontend conversion plan. The production implementation now lives in `frontend/src/` and the compiled panel in `custom_components/xlab_family_locator/frontend/`. It contains no approved screenshots and must not be used as a source of publication imagery.
 
 # xLab Family Locator — Frontend Handoff & Lit Conversion Specification
 
@@ -6,9 +6,9 @@ This document prepares **xLab Family Locator** for integration into a native Hom
 
 ---
 
-## 1. Purpose & Prototype Scope
+## 1. Purpose & Historical Scope
 
-- **Current State**: Interactive visual & functional prototype built in React + TypeScript + Tailwind CSS + MapLibre GL JS inside the AI Studio preview environment.
+- **Historical State**: Interactive visual and functional prototype built in React + TypeScript + Tailwind CSS + MapLibre GL JS in a development preview environment.
 - **Target Production Stack**: Native Home Assistant custom sidebar panel built with **Lit (`lit` / `LitElement`)**, bundled locally as a single ES module (`xlab-family-locator-panel.js`) inside `custom_components/xlab_family_locator/frontend/` and registered via `panel_custom.async_register_panel`.
 - **Zero External Services**: No Firebase, Supabase, Gemini APIs, external auth, or third-party cloud relays. All location storage, route history, geofencing, and notifications execute inside the user's Home Assistant instance.
 - **Demo vs. Live Data Separation**: `src/types/familyLocator.ts` marks snapshots with `origin: 'demo' | 'home_assistant'`. The production Lit adapter sets `origin: 'home_assistant'`, removing the `Demo Data` indicator automatically.

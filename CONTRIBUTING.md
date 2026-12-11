@@ -19,7 +19,8 @@ Read [AGENTS.md](AGENTS.md) first. It contains the permanent architecture, secur
 - Check existing issues and pull requests.
 - For security issues, follow [SECURITY.md](SECURITY.md). Do not open a public issue.
 - For large features, open a discussion or issue first. Keep v0.1.x focused on correctness, security and documentation.
-- Never include real family locations, names, phone numbers, tokens or screenshots.
+- Never include real family locations, names, phone numbers, tokens or personal screenshots.
+- Never include private design references, third-party screenshots or images supplied without publication permission.
 
 ## Development setup
 
@@ -135,7 +136,7 @@ Include:
 - What changed and why.
 - Security impact.
 - Test commands and results.
-- Screenshots only with synthetic data.
+- Screenshots only with explicit maintainer approval, synthetic data and personal information redacted.
 - Any limitations or follow-up work.
 
 Keep pull requests focused. Do not mix refactors, features and formatting-only changes without need.

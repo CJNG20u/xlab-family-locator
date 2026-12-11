@@ -71,4 +71,5 @@
 - [x] v0.6.0 SOS countdown preservation, sender/recipient revalidation during dispatch and expired-event recovery.
 - [x] v0.6.0 Valhalla units/geometry fixtures and routing cache/SSRF hardening.
 - [x] v0.6.1 map marker collision avoidance, connector lines and co-located member offsets.
+- [x] v0.6.2 unauthorized reference-image removal, text-only README and automated release guard.
 - [ ] Participant-user-linked authorization (deferred; administrator-only in public beta).

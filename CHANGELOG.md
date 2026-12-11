@@ -4,6 +4,31 @@ All notable changes to xLab Family Locator are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-10
+
+### Removed
+
+- Removed the unauthorized private reference image set from repository documentation.
+- Removed all README image embeds and the misleading claim that the images were an xLab prototype.
+- Removed the README pointer to the historical prototype tag.
+
+### Changed
+
+- README is now text-only and documents only implemented features, including optional routing and manual SOS limitations.
+- Corrected stale statements about routing, ETA, reverse geocoding, crash detection and emergency-services contact.
+- Added a permanent AGENTS.md rule prohibiting publication of private design references, third-party screenshots and personal information.
+- Extended contributor and security guidance for screenshot approval and redaction.
+- Version bumped to 0.6.2.
+
+### Security
+
+- Added automated release validation that rejects known reference-image SHA-256 hashes, source filenames and publication paths.
+- Release workflow now validates the packaged ZIP and rejects any image outside the original integration brand assets.
+
+### Tests
+
+- Existing backend and frontend suites remain green.
+
 ## [0.6.1] - 2026-12-10
 
 ### Added
@@ -490,7 +515,7 @@ Real-world trips showed 15 minutes, four GPS points, zero distance, missing aver
 - Non-admin viewer access is all-or-nothing for the whole family snapshot.
 - No per-member viewer permissions.
 
-## [0.0.0] - Preserved prototype
+## [0.0.0] - Preserved historical prototype
 
-- AI Studio React + Tailwind + MapLibre frontend prototype preserved in Git history under the `ai-studio-prototype` tag.
+- Early React + Tailwind + MapLibre frontend prototype retained in repository history only and not shipped.
 - Prototype data was fictional demonstration data and is not part of the production integration.

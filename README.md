@@ -4,19 +4,11 @@ Privacy-first, self-hosted family location tracking for **Home Assistant**, dist
 
 xLab Family Locator adds a native Home Assistant sidebar panel that reads the location, battery, activity and speed entities your family already reports through the official [Home Assistant Companion app](https://companion.home-assistant.io/) on Android and iOS. There is no separate app, no PWA, no subscription, no advertising, no telemetry and no mandatory cloud account.
 
-> **Project status: v0.6.1 Public Beta.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
-
-<p align="center">
-  <img src="docs/screenshots/Screenshot_20261210-105055_b01cd456.png" alt="xLab Family Locator overview design reference" width="260" />
-  <img src="docs/screenshots/Screenshot_20261210-105101_45e7c837.png" alt="xLab Family Locator trips design reference" width="260" />
-  <img src="docs/screenshots/Screenshot_20261210-105113_d1aa633d.png" alt="xLab Family Locator settings design reference" width="260" />
-</p>
-
-<p align="center"><em>Design references from the preserved AI Studio prototype. The production panel renders real Home Assistant data, not the fictional demonstration family shown in the prototype screenshots.</em></p>
+> **Project status: v0.6.2 Public Beta.** The live family map, native Companion device enrollment, entity mapping, battery/activity/speed display, readable addresses, location freshness, optional rate-limited location requests, sharing controls, basic settings, **Recorder-based trip detection, sparse/partial route statistics, historical recorded routes, per-member trip-history permissions, privacy-safe diagnostics, optional active-trip refresh, smart alerts, geofencing, custom saved places, native Companion notifications, Safety Center, trip playback/exports and optional routing** are functional. Automatic crash detection and OwnTracks remain intentionally unsupported/planned. xLab Family Locator is **not** in the HACS default catalog; install it as a custom repository.
 
 ---
 
-## What works in v0.6.1
+## What works in v0.6.2
 
 | Capability | Status | Notes |
 | :--- | :--- | :--- |
@@ -59,12 +51,15 @@ xLab Family Locator adds a native Home Assistant sidebar panel that reads the lo
 | Safety Center | ✅ | Compact opt-in SOS/check-in interface, contact selection cards, test notifications, cancellation window, acknowledgments and local history |
 | Trip playback and exports | ✅ | Recorded-point playback, speed controls, timeline scrubbing, CSV/GPX export, individual/bulk delete and compact mobile controls |
 | Optional road routing | ✅ | Disabled by default; administrator-configured OSRM/Valhalla with explicit consent, units-aware parsing and bounded caches |
+| Marker collision avoidance | ✅ | Screen-space label placement with connector lines, co-located member offsets, edge clamping and in-place marker updates |
 | Companion diagnostics | ✅ | Capability matrix, missing sensors, notification availability and platform guidance |
-| SOS, emergency contacts, crash detection | 🕒 Planned v0.4.0 | Disabled; crash detection not claimed |
-| Routing, ETA and traffic | 🕒 Planned | ETA stays blank until a routing provider is implemented |
+| Automatic crash detection | ❌ | Not implemented and never claimed |
+| Automatic emergency-services contact | ❌ | SOS is manual; xLab never calls emergency services |
+| ETA and traffic | ❌ | No traffic provider; ETA remains unavailable unless a future provider is explicitly added |
+| Reverse geocoding | ❌ | Addresses come only from the Companion Geocoded Location sensor |
 | Recorder history duplication | ❌ | Not implemented by design |
 
-The interface preserves the seven original screen layouts: Overview, Live Drive, Trips, Alerts, Places, Safety and Settings. Trips and Live Drive now use real detected trips. Unfinished screens display an explicit “Planned for vX.Y.Z” notice and disabled actions.
+The panel provides seven screens: Overview, Live Drive, Trips, Alerts, Places, Safety and Settings. Trips and Live Drive now use real detected trips. Unfinished screens display an explicit “Planned for vX.Y.Z” notice and disabled actions.
 
 ---
 
@@ -156,7 +151,7 @@ It does **not** store a continuous live GPS stream, speed or battery history. Li
 - Home Assistant’s entity and Recorder permission model is broader than this integration. Review who has administrator access to your instance.
 - Pausing sharing in xLab Family Locator hides the member from this panel. It **does not** disable the Companion app’s underlying location collection or stop the Companion app from reporting location to Home Assistant.
 - The integration does not log GPS coordinates or credentials.
-- External raster tiles are optional. When enabled, the tile provider sees the map area you view. No GPS coordinates are sent to routing or geocoding services; xLab Family Locator does not perform routing or reverse geocoding in v0.3.x.
+- External raster tiles are optional. When enabled, the tile provider sees the map area you view. Optional routing is disabled by default; when explicitly enabled, trip coordinates are sent only to the administrator-configured OSRM/Valhalla server. xLab Family Locator never performs reverse geocoding.
 - The default AMOLED map source makes no basemap requests. All production JavaScript, CSS, fonts and the MapLibre worker are bundled locally; no external JavaScript CDN is used.
 - OpenFreeMap Dark/Light and self-hosted raster tiles require an explicit opt-in. Once enabled, the tile provider sees the map area you view. OpenStreetMap/OpenMapTiles/OpenFreeMap attribution is displayed on the map.
 - OpenFreeMap requires no API key, registration, subscription or paid plan.
@@ -242,7 +237,7 @@ Safety features are administrator-only and opt-in.
 - Events can be cancelled or resolved, with acknowledgment and notification results recorded locally.
 - Safety history is bounded and local.
 - xLab never contacts emergency services automatically and is not a certified emergency response system.
-- Automatic crash detection is explicitly unsupported in v0.5.0 because official Companion sensors do not provide validated collision detection.
+- Automatic crash detection is explicitly unsupported because official Companion sensors do not provide validated collision detection.
 
 ---
 
@@ -367,7 +362,7 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 
 ## Map behaviour
 
-- The prototype’s fictional street grid was removed. Production never draws invented roads or routes. Historical trip lines are recorded GPS points only.
+- The map never draws invented roads or routes. Historical trip lines are recorded GPS points only.
 - The default AMOLED style is a true black canvas. Real member markers, real Home Assistant zone polygons and GPS accuracy circles are rendered.
 - OpenFreeMap Dark and Light are optional real vector street basemaps with roads, street names, buildings, parks, highways and landmarks. They are never enabled silently.
 - Street labels are rendered with increased text/halo contrast for readability on the AMOLED panel. Attribution is a single combined OpenStreetMap + OpenMapTiles + OpenFreeMap line.
@@ -377,7 +372,7 @@ Recorder loss is usually caused by the tracker being excluded from Recorder, Rec
 - If street tiles fail to load, the map shows a non-fatal “Street tiles unavailable” notice and keeps real markers visible.
 - Recorded trip routes are split at Recorder gaps. A dashed amber bridge marks the gap and is never counted as recorded distance or presented as a recorded path.
 - The route legend is rendered outside the map overlay in the trip panel, so it cannot overlap OpenFreeMap/provider attribution on mobile screens.
-- Zones are read from real `zone.*` entities and are read-only in v0.6.1.
+- Zones are read from real `zone.*` entities and are read-only in v0.6.2.
 - Address labels come from the Companion geocoded-location sensor when enabled. xLab does not perform reverse geocoding.
 - “Follow person” mode centers the map on the selected member.
 - “Fit Family” fits all members with a location.
@@ -397,7 +392,7 @@ HACS installs the integration; the compiled panel is already present in the repo
 
 ### Upgrading from earlier releases
 
-Existing enrolled members, settings, trips, places, alerts, routing/alert options and map configuration are preserved. v0.5.0 adds additive safety events, playback/export actions and optional routing fields. No data reset or manual migration is required. Safety Center starts disabled until an administrator selects contacts and enables it. Extra optional history is capped and can be purged in the UI.
+Existing enrolled members, settings, trips, places, alerts, routing/alert options and map configuration are preserved. Recent releases add only additive fields. No data reset or manual migration is required. Safety Center starts disabled until an administrator selects contacts and enables it. Extra optional history is capped and can be purged in the UI.
 
 ---
 
@@ -433,12 +428,14 @@ pytest
 ```bash
 npm run build
 python scripts/verify_release.py
+# Release workflow also runs, after packaging:
+python scripts/verify_release.py --archive xlab_family_locator.zip
 python scripts/verify_openfreemap.py
 ```
 
 `verify_openfreemap.py` validates both style documents, vector TileJSON, attribution, sprites/glyphs and a real vector tile. The styles were also rendered with MapLibre GL JS in headless Chromium during the 0.1.2 release verification.
 
-This checks the manifest, HACS metadata, translations, brand icon, compiled panel, local MapLibre worker, mobile safe-area CSS and the absence of demo data or external JavaScript CDNs.
+This checks the manifest, HACS metadata, translations, brand icon, compiled panel, local MapLibre worker, mobile safe-area CSS, the absence of demo data or external JavaScript CDNs, and the absence of known private reference images in the repository and release ZIP. The README intentionally contains no screenshots. Future screenshots require explicit maintainer approval and redaction of personal information.
 
 ### Reference material
 
@@ -446,8 +443,6 @@ This checks the manifest, HACS metadata, translations, brand icon, compiled pane
 - [AGENTS.md](AGENTS.md) — permanent project rules and architecture
 - [CONTRIBUTING.md](CONTRIBUTING.md)
 - [CHANGELOG.md](CHANGELOG.md)
-
-The original AI Studio React prototype is preserved in Git history under the `ai-studio-prototype` tag. It is not shipped.
 
 ---
 
@@ -468,6 +463,7 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 | **0.5.1** | Compact Safety and Trips mobile UI, server-side SOS cancellation/duplicate protection, stronger safety recipient authorization, routing geometry/cache validation, diagnostics export and data-quality polish |
 | **0.6.0** | Public beta hardening: SOS countdown/restart consistency, recipient revalidation, Valhalla units/geometry fixes, routing SSRF/cache controls, compact Safety/Trips controls and diagnostics export |
 | **0.6.1** | Intelligent map marker collision avoidance: rank-based label placement, connector lines to true GPS anchors, co-located member offsets, edge clamping and in-place marker updates |
+| **0.6.2** | Documentation and publication hygiene: unauthorized reference images removed, text-only README, historical audit and automated release guards |
 | 0.4.0 | Superseded by the v0.5.0 Family Intelligence & Safety update |
 | 0.6.x | Optional OwnTracks integration, offline recovery where supported, further analytics/performance work |
 | 0.9.0 | Security audit, performance, accessibility, physical Android/iOS testing |
@@ -475,13 +471,13 @@ The original AI Studio React prototype is preserved in Git history under the `ai
 
 ---
 
-## Known limitations (v0.6.1)
+## Known limitations (v0.6.2)
 
-- No SOS, crash detection or emergency contacts yet; those remain reserved for v0.4.0.
+- SOS and voluntary check-ins are implemented for enrolled safety contacts. Automatic crash detection and automatic emergency-services contact are not implemented.
 - Notification “sent” means Home Assistant accepted the service call. It does not prove lock-screen display or device delivery.
 - Native Companion push reliability depends on Android/iOS settings, Home Assistant push infrastructure and device connectivity.
 - Deep-link behaviour is platform- and version-dependent and has not been physically validated for every Android/iOS release.
-- No routing, ETA, traffic or reverse geocoding. The ETA card remains blank; address labels are read from the Companion geocoded-location sensor only.
+- Optional OSRM/Valhalla road routing exists but is disabled by default and depends on an administrator-provided server. ETA, traffic and reverse geocoding are not implemented; address labels come only from the Companion Geocoded Location sensor.
 - Trip history depends on Home Assistant Recorder. If the tracker is excluded from Recorder, history was purged, or Recorder is unavailable, the panel says so and only shows integration-owned trip summaries that still exist.
 - Detected trips depend on GPS cadence and the configured thresholds. Short trips below the minimum distance/duration are ignored, and long GPS gaps split or end trips rather than being filled in.
 - Partial routes intentionally show dashed bridges between recorded points. Those bridges are estimates, not recorded coordinates or road-snapped paths.
